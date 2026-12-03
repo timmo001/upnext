@@ -1,0 +1,21 @@
+{
+  "$schema": "https://skills.sh/schemas/skills.sh.schema.json",
+  "groupings": [
+    {
+      "title": "Use",
+      "description": "Read what's live and new from followed channels and saved links, and manage them through upnext.",
+      "skills": ["upnext"]
+    },
+    {
+      "title": "Contribute",
+      "description": "Change, document, review and release upnext itself.",
+      "skills": [
+        "upnext-commands",
+        "upnext-sources",
+        "upnext-docs",
+        "upnext-review",
+        "upnext-release"
+      ]
+    }
+  ]
+}
