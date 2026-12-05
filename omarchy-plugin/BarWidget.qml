@@ -46,10 +46,12 @@ BarWidget {
     var warning = { icon: "󰀦", count: "", color: warningColor, gap: parts.length > 0 }
     return vertical ? [warning] : parts.slice(0, room).concat([warning])
   }
-  readonly property color warningColor: "#e5a50a"
+  // The theme's status colors: issues as warning, a lost connection as failed
+  readonly property StatusColors status: StatusColors {}
+  readonly property color warningColor: status.warning
   readonly property bool disconnected: !upnext || upnext.statusState === "inactive"
   readonly property string displayText: root.hoverRevealed ? "󰒭 0" : "󰒭"
-  readonly property color displayColor: root.disconnected ? "#a55555" : "#9b9b9b"
+  readonly property color displayColor: root.disconnected ? status.failed : status.muted
   readonly property string tooltipText: {
     if (root.disconnected) return "Up Next is unavailable"
     return upnext.issues.concat([upnext.summary]).join("\n")

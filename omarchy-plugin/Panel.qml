@@ -18,6 +18,7 @@ Panel {
   readonly property var barIdentity: hostWidget || root
   readonly property color contentForeground: bar ? bar.foreground : Commons.Color.foreground
   readonly property string contentFontFamily: bar ? bar.fontFamily : Style.font.family
+  readonly property PanelLook look: PanelLook { foreground: root.contentForeground }
   readonly property var sourceColors: service ? service.sourceColors : ({ twitch: "#a970ff", youtube: "#ff4040" })
   readonly property color liveColor: sourceColors.twitch
   readonly property var sourceIcons: ({ twitch: "󰕃", youtube: "󰗃", link: "󰌹" })
@@ -800,7 +801,7 @@ Panel {
                       width: parent.width
                       visible: text !== ""
                       text: String(modelData.value.message || "")
-                      color: Qt.darker(root.contentForeground, 1.4)
+                      color: root.look.muted
                       font.family: root.contentFontFamily
                       font.pixelSize: Style.font.caption
                       elide: Text.ElideRight
@@ -885,7 +886,7 @@ Panel {
                   bottomPadding: Style.space(6)
                   leftPadding: Style.space(12)
                   text: sectionColumn.modelData.emptyText
-                  color: Qt.darker(root.contentForeground, 1.4)
+                  color: root.look.muted
                   font.family: root.contentFontFamily
                   font.pixelSize: Style.font.caption
                   font.italic: sectionColumn.modelData.loading
@@ -1029,7 +1030,7 @@ Panel {
                     width: parent.width
                     visible: text !== ""
                     text: String(itemSurface.modelData.secondaryText || "")
-                    color: Qt.darker(root.contentForeground, 1.4)
+                    color: root.look.muted
                     font.family: root.contentFontFamily
                     font.pixelSize: Style.font.caption
                     elide: Text.ElideRight
@@ -1099,7 +1100,7 @@ Panel {
             text: filterController.filterText
               ? "No matches for “" + filterController.filterText + "”"
               : (root.service && root.service.errorText !== "" ? root.service.errorText : "Nothing to watch")
-            color: Qt.darker(root.contentForeground, 1.4)
+            color: root.look.muted
             font.family: root.contentFontFamily
             font.pixelSize: Style.font.body
             horizontalAlignment: Text.AlignHCenter
