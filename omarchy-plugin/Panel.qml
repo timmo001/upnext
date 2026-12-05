@@ -72,6 +72,7 @@ Panel {
   readonly property var filteredAttention: filterRows("attention")
   readonly property var filteredSections: buildSections()
   readonly property var navigationRows: buildNavigationRows()
+  readonly property bool showActions: filteredHeaderActions.length > 0 || filteredActions.length > 0
 
   function sourceIcon(source) {
     return sourceIcons[source] || sourceIcons.link
@@ -635,6 +636,7 @@ Panel {
               : (!root.service || !root.service.connected ? "OFFLINE"
                 : (root.service.issues.length > 0 ? "ATTENTION" : "CONNECTED"))
             foreground: root.contentForeground
+            look: root.look
             fontFamily: root.contentFontFamily
             iconOpacity: root.service && root.service.connected ? 1 : 0.5
             iconComponent: Component {
@@ -650,176 +652,97 @@ Panel {
             }
           }
 
-          SectionHeading {
-            id: actionsHeader
-            visible: root.filteredHeaderActions.length > 0 || root.filteredActions.length > 0
-            title: filterController.filterText || "Actions"
-            foreground: root.contentForeground
-            fontFamily: root.contentFontFamily
-            trailingControl: Component {
-              Row {
-                spacing: Style.space(4)
+          PanelCard {
+            visible: root.showActions
+            look: root.look
 
-                Repeater {
-                  model: root.filteredHeaderActions
+            SectionHeading {
+              id: actionsHeader
+              title: filterController.filterText || "Actions"
+              foreground: root.contentForeground
+              fontFamily: root.contentFontFamily
+              look: root.look
+              trailingControl: Component {
+                Row {
+                  spacing: Style.space(4)
 
-                  PanelActionButton {
-                    radius: height / 2
-                    required property var modelData
-                    enabled: root.service && (modelData.actionIndex === 4
-                      ? !root.service.actionBusy : root.service.canRecheck)
-                    iconText: root.actionIcons[modelData.actionIndex]
-                    tooltipText: modelData.actionIndex === 4 && root.service && root.service.restarting
-                      ? "Restarting Up Next" : modelData.primaryText
-                    foreground: modelData.actionIndex === 4
-                      ? (root.bar ? root.bar.urgent : Commons.Color.urgent)
-                      : Qt.darker(root.contentForeground, 1.15)
-                    fontFamily: root.contentFontFamily
-                    hasCursor: filterController.cursorIndex === filterController.indexForKey(modelData.key)
-                    onHovered: function(hovered) {
-                      if (hovered) filterController.cursorIndex = filterController.indexForKey(modelData.key)
+                  Repeater {
+                    model: root.filteredHeaderActions
+
+                    PanelActionButton {
+                      radius: height / 2
+                      required property var modelData
+                      enabled: root.service && (modelData.actionIndex === 4
+                        ? !root.service.actionBusy : root.service.canRecheck)
+                      iconText: root.actionIcons[modelData.actionIndex]
+                      tooltipText: modelData.actionIndex === 4 && root.service && root.service.restarting
+                        ? "Restarting Up Next" : modelData.primaryText
+                      foreground: modelData.actionIndex === 4
+                        ? (root.bar ? root.bar.urgent : Commons.Color.urgent)
+                        : root.contentForeground
+                      fontFamily: root.contentFontFamily
+                      hasCursor: filterController.cursorIndex === filterController.indexForKey(modelData.key)
+                      onHovered: function(hovered) {
+                        if (hovered) filterController.cursorIndex = filterController.indexForKey(modelData.key)
+                      }
+                      onClicked: root.activateAction(modelData.actionIndex)
                     }
-                    onClicked: root.activateAction(modelData.actionIndex)
                   }
                 }
               }
             }
-          }
-
-          Column {
-            width: parent.width
-            spacing: Style.space(2)
 
             Repeater {
               id: actionRepeater
               model: root.filteredActions
 
-              CursorSurface {
-                radius: root.look.rowRadius
+              PanelRow {
                 required property var modelData
-                width: contentColumn.width
-                implicitHeight: actionRow.implicitHeight + Style.space(12)
-                hasCursor: filterController.cursorIndex === filterController.indexForKey(modelData.key)
+                required property int index
+                controller: filterController
+                entryKey: modelData.key
+                showDivider: index > 0
+                look: root.look
                 foreground: root.contentForeground
-                accent: root.contentForeground
-
-                Row {
-                  id: actionRow
-                  anchors.left: parent.left
-                  anchors.right: parent.right
-                  anchors.verticalCenter: parent.verticalCenter
-                  anchors.leftMargin: Style.space(8)
-                  anchors.rightMargin: Style.space(8)
-                  spacing: Style.space(10)
-
-                  Text {
-                    width: Style.space(22)
-                    text: root.actionIcons[modelData.actionIndex]
-                    color: root.contentForeground
-                    font.family: root.contentFontFamily
-                    font.pixelSize: Style.font.icon
-                    horizontalAlignment: Text.AlignHCenter
-                  }
-
-                  Text {
-                    width: Math.max(0, actionRow.width - Style.space(32))
-                    text: root.actionLabels[modelData.actionIndex]
-                    color: root.contentForeground
-                    font.family: root.contentFontFamily
-                    font.pixelSize: Style.font.body
-                    elide: Text.ElideRight
-                  }
-                }
-
-                MouseArea {
-                  id: actionHover
-                  anchors.fill: parent
-                  hoverEnabled: true
-                  cursorShape: Qt.PointingHandCursor
-                  onPositionChanged: function(mouse) { root.hoverSelect(actionHover, mouse, modelData.key) }
-                  onClicked: root.activateAction(modelData.actionIndex)
-                }
+                fontFamily: root.contentFontFamily
+                icon: root.actionIcons[modelData.actionIndex]
+                primaryText: root.actionLabels[modelData.actionIndex]
+                onActivated: root.activateAction(modelData.actionIndex)
               }
             }
           }
 
-          SectionHeading {
+          PanelCard {
             visible: root.filteredAttention.length > 0
-            title: "NEEDS ATTENTION"
-            foreground: root.bar ? root.bar.urgent : Commons.Color.urgent
-            fontFamily: root.contentFontFamily
-          }
+            look: root.look
 
-          Column {
-            width: parent.width
-            spacing: Style.space(2)
+            SectionHeading {
+              title: "NEEDS ATTENTION"
+              foreground: root.bar ? root.bar.urgent : Commons.Color.urgent
+              fontFamily: root.contentFontFamily
+              look: root.look
+            }
 
             Repeater {
               id: attentionRepeater
               model: root.filteredAttention
 
-              CursorSurface {
-                radius: root.look.rowRadius
+              PanelRow {
                 required property var modelData
-                width: contentColumn.width
-                implicitHeight: attentionColumn.implicitHeight + Style.space(12)
-                hasCursor: filterController.cursorIndex === filterController.indexForKey(modelData.key)
+                required property int index
+                controller: filterController
+                entryKey: modelData.key
+                showDivider: index > 0
+                look: root.look
                 foreground: root.contentForeground
-                accent: root.bar ? root.bar.urgent : Commons.Color.urgent
-
-                Row {
-                  anchors.left: parent.left
-                  anchors.right: parent.right
-                  anchors.verticalCenter: parent.verticalCenter
-                  anchors.leftMargin: Style.space(8)
-                  anchors.rightMargin: Style.space(8)
-                  spacing: Style.space(10)
-
-                  Text {
-                    width: Style.space(22)
-                    text: root.sourceIcon(modelData.value.source)
-                    color: root.sourceColor(modelData.value.source)
-                    font.family: root.contentFontFamily
-                    font.pixelSize: Style.font.icon
-                    horizontalAlignment: Text.AlignHCenter
-                  }
-
-                  Column {
-                    id: attentionColumn
-                    width: Math.max(0, parent.width - Style.space(32))
-                    spacing: Style.space(2)
-
-                    Text {
-                      width: parent.width
-                      text: modelData.value.state === "auth-required"
-                        ? "Sign in to " + modelData.value.source
-                        : modelData.value.source + " failed"
-                      color: root.contentForeground
-                      font.family: root.contentFontFamily
-                      font.pixelSize: Style.font.body
-                      elide: Text.ElideRight
-                    }
-
-                    Text {
-                      width: parent.width
-                      visible: text !== ""
-                      text: String(modelData.value.message || "")
-                      color: root.look.muted
-                      font.family: root.contentFontFamily
-                      font.pixelSize: Style.font.caption
-                      elide: Text.ElideRight
-                    }
-                  }
-                }
-
-                MouseArea {
-                  id: sourceHover
-                  anchors.fill: parent
-                  hoverEnabled: true
-                  cursorShape: modelData.value.state === "auth-required" ? Qt.PointingHandCursor : Qt.ArrowCursor
-                  onPositionChanged: function(mouse) { root.hoverSelect(sourceHover, mouse, modelData.key) }
-                  onClicked: root.activateAttention(modelData.value)
-                }
+                fontFamily: root.contentFontFamily
+                icon: root.sourceIcon(modelData.value.source)
+                iconColor: root.sourceColor(modelData.value.source)
+                primaryText: modelData.value.state === "auth-required"
+                  ? "Sign in to " + modelData.value.source
+                  : modelData.value.source + " failed"
+                secondaryText: String(modelData.value.message || "")
+                onActivated: root.activateAttention(modelData.value)
               }
             }
           }
@@ -828,13 +751,12 @@ Panel {
             id: sectionRepeater
             model: root.filteredSections
 
-            Column {
-              id: sectionColumn
+            PanelCard {
+              id: sectionCard
               required property var modelData
               readonly property alias heading: sectionHeading
               readonly property alias linkRow: sectionLink
-              width: contentColumn.width
-              spacing: Style.space(4)
+              look: root.look
 
               function rowAt(index) {
                 return rowRepeater.itemAt(index)
@@ -842,110 +764,65 @@ Panel {
 
               SectionHeading {
                 id: sectionHeading
-                width: parent.width
-                title: sectionColumn.modelData.title
-                  + (sectionColumn.modelData.loading ? "" : " · " + sectionColumn.modelData.count)
+                title: sectionCard.modelData.title
+                  + (sectionCard.modelData.loading ? "" : " · " + sectionCard.modelData.count)
                   + (filterController.filterText ? " MATCHING" : "")
                 foreground: root.contentForeground
                 fontFamily: root.contentFontFamily
+                look: root.look
                 collapsible: !filterController.filterText
-                expanded: root.expanded[sectionColumn.modelData.kind] === true
-                toggleHasCursor: filterController.cursorIndex === filterController.indexForKey(sectionColumn.modelData.toggleKey)
-                onToggleHovered: function(point) { root.hoverSelectAt(point, sectionColumn.modelData.toggleKey) }
-                onToggleRequested: root.toggleSection(sectionColumn.modelData.kind)
-                trailingControl: sectionColumn.modelData.markable.length > 0 ? markAllButton : null
+                expanded: root.expanded[sectionCard.modelData.kind] === true
+                toggleHasCursor: filterController.cursorIndex === filterController.indexForKey(sectionCard.modelData.toggleKey)
+                onToggleHovered: function(point) { root.hoverSelectAt(point, sectionCard.modelData.toggleKey) }
+                onToggleRequested: root.toggleSection(sectionCard.modelData.kind)
+                trailingControl: sectionCard.modelData.markable.length > 0 ? markAllButton : null
 
                 Component {
                   id: markAllButton
                   PanelActionButton {
                     radius: height / 2
                     iconText: "󰄬"
-                    tooltipText: "Mark all " + sectionColumn.modelData.markable.length
+                    tooltipText: "Mark all " + sectionCard.modelData.markable.length
                       + (filterController.filterText ? " matching" : "") + " as watched"
                     foreground: root.contentForeground
                     fontFamily: root.contentFontFamily
-                    hasCursor: filterController.cursorIndex === filterController.indexForKey(sectionColumn.modelData.markAllKey)
+                    hasCursor: filterController.cursorIndex === filterController.indexForKey(sectionCard.modelData.markAllKey)
                     onHovered: function(hovered) {
-                      if (hovered) filterController.cursorIndex = filterController.indexForKey(sectionColumn.modelData.markAllKey)
+                      if (hovered) filterController.cursorIndex = filterController.indexForKey(sectionCard.modelData.markAllKey)
                     }
-                    onClicked: root.markAllWatched(sectionColumn.modelData.kind)
+                    onClicked: root.markAllWatched(sectionCard.modelData.kind)
                   }
                 }
               }
 
-              Column {
-                width: parent.width
-                spacing: Style.space(2)
+              Repeater {
+                id: rowRepeater
+                model: sectionCard.modelData.rows
+                delegate: itemDelegate
+              }
 
-                Repeater {
-                  id: rowRepeater
-                  model: sectionColumn.modelData.rows
-                  delegate: itemDelegate
-                }
+              EmptyState {
+                visible: sectionCard.modelData.count === 0 && root.expanded[sectionCard.modelData.kind] === true
+                text: sectionCard.modelData.emptyText
+                look: root.look
+                foreground: root.contentForeground
+                fontFamily: root.contentFontFamily
+              }
 
-                Text {
-                  visible: sectionColumn.modelData.count === 0 && root.expanded[sectionColumn.modelData.kind] === true
-                  width: parent.width
-                  topPadding: Style.space(6)
-                  bottomPadding: Style.space(6)
-                  leftPadding: Style.space(12)
-                  text: sectionColumn.modelData.emptyText
-                  color: root.look.muted
-                  font.family: root.contentFontFamily
-                  font.pixelSize: Style.font.caption
-                  font.italic: sectionColumn.modelData.loading
-                }
-
-                CursorSurface {
-                  radius: root.look.rowRadius
-                  id: sectionLink
-                  readonly property var link: sectionColumn.modelData.link
-                  visible: link !== null
-                  width: parent.width
-                  implicitHeight: linkRow.implicitHeight + Style.space(12)
-                  hasCursor: link !== null && filterController.cursorIndex === filterController.indexForKey(link.key)
-                  foreground: root.contentForeground
-                  accent: root.contentForeground
-
-                  Row {
-                    id: linkRow
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.verticalCenter: parent.verticalCenter
-                    anchors.leftMargin: Style.space(8)
-                    anchors.rightMargin: Style.space(8)
-                    spacing: Style.space(10)
-
-                    Text {
-                      width: Style.space(22)
-                      text: root.sourceIcon("youtube")
-                      color: root.sourceColor("youtube")
-                      font.family: root.contentFontFamily
-                      font.pixelSize: Style.font.icon
-                      horizontalAlignment: Text.AlignHCenter
-                    }
-
-                    Text {
-                      width: Math.max(0, linkRow.width - Style.space(32))
-                      text: sectionLink.link ? String(sectionLink.link.primaryText) : ""
-                      color: root.contentForeground
-                      font.family: root.contentFontFamily
-                      font.pixelSize: Style.font.body
-                      elide: Text.ElideRight
-                    }
-                  }
-
-                  MouseArea {
-                    id: linkHover
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onPositionChanged: function(mouse) {
-                      if (sectionLink.link) root.hoverSelect(linkHover, mouse, sectionLink.link.key)
-                    }
-                    onClicked: if (sectionLink.link) root.openPlaylist(sectionLink.link.value)
-                  }
-                }
+              PanelRow {
+                id: sectionLink
+                readonly property var link: sectionCard.modelData.link
+                visible: link !== null
+                controller: filterController
+                entryKey: link ? link.key : ""
+                showDivider: sectionCard.modelData.count > 0
+                look: root.look
+                foreground: root.contentForeground
+                fontFamily: root.contentFontFamily
+                icon: root.sourceIcon("youtube")
+                iconColor: root.sourceColor("youtube")
+                primaryText: link ? String(link.primaryText) : ""
+                onActivated: if (link) root.openPlaylist(link.value)
               }
             }
           }
@@ -953,10 +830,10 @@ Panel {
           Component {
             id: itemDelegate
 
-            CursorSurface {
-              radius: root.look.rowRadius
+            Item {
               id: itemSurface
               required property var modelData
+              required property int index
               // The latest feed's copy, so viewer counts and auto-open
               // changes show without the row being rebuilt.
               readonly property var entry: (root.service && root.service.entriesById[modelData.value.item.id]) || modelData.value
@@ -964,20 +841,39 @@ Panel {
               readonly property bool live: item.kind === "live"
               readonly property var thumbnail: root.service ? root.service.thumbnailFor(item) : null
               readonly property bool markable: root.canMarkWatched(entry)
-              width: contentColumn.width
-              implicitHeight: itemColumn.implicitHeight + Style.space(12)
-              hasCursor: filterController.cursorIndex === filterController.indexForKey(modelData.key)
-              foreground: root.contentForeground
-              accent: live ? root.sourceColor(item.source) : root.contentForeground
+              readonly property bool hasCursor: filterController.cursorIndex === filterController.indexForKey(modelData.key)
+              // Set by the section's card
+              property real indent: 0
+              width: parent ? parent.width : implicitWidth
+              implicitHeight: Math.max(root.look.controlHeight + Style.space(8), itemRow.implicitHeight + Style.space(16))
+
+              CursorSurface {
+                id: surface
+                x: itemSurface.indent
+                width: itemSurface.width - itemSurface.indent * 2
+                height: itemSurface.height
+                radius: root.look.rowRadius
+                hasCursor: itemSurface.hasCursor
+                foreground: root.contentForeground
+                accent: itemSurface.live ? root.sourceColor(itemSurface.item.source) : root.contentForeground
+              }
+
+              Rectangle {
+                visible: itemSurface.index > 0 && !itemSurface.hasCursor
+                x: surface.x
+                width: surface.width
+                height: 1
+                color: root.look.line
+              }
 
               Row {
                 id: itemRow
                 // Above the row's MouseArea, so the watched button gets its
                 // clicks. Everything else in it lets clicks through.
                 z: 1
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
+                anchors.left: surface.left
+                anchors.right: surface.right
+                anchors.verticalCenter: surface.verticalCenter
                 anchors.leftMargin: Style.space(8)
                 anchors.rightMargin: Style.space(8)
                 spacing: Style.space(10)
@@ -989,7 +885,7 @@ Panel {
 
                   Rectangle {
                     anchors.fill: parent
-                    color: Qt.darker(root.contentForeground, itemSurface.live ? 2.2 : 2.5)
+                    color: root.look.line
                     radius: Style.space(4)
                   }
 
@@ -1019,6 +915,7 @@ Panel {
 
                 Column {
                   id: itemColumn
+                  anchors.verticalCenter: parent.verticalCenter
                   width: Math.max(0, parent.width - Style.space(124) - (itemSurface.markable ? watchedButton.width + itemRow.spacing : 0))
                   spacing: Style.space(2)
 
@@ -1046,7 +943,7 @@ Panel {
                     width: parent.width
                     visible: text !== ""
                     text: root.detailFor(itemSurface.entry, root.now)
-                    color: Qt.darker(root.contentForeground, 1.25)
+                    color: root.look.muted
                     font.family: root.contentFontFamily
                     font.pixelSize: Style.font.caption
                     elide: Text.ElideRight
@@ -1054,10 +951,11 @@ Panel {
                 }
 
                 Text {
+                  anchors.verticalCenter: parent.verticalCenter
                   width: Style.space(20)
                   text: itemSurface.entry.autoOpen === true ? "󰉁" : root.sourceIcon(itemSurface.item.source)
                   color: itemSurface.entry.autoOpen === true
-                    ? Qt.darker(root.contentForeground, 1.3)
+                    ? root.look.muted
                     : root.sourceColor(itemSurface.item.source)
                   font.family: root.contentFontFamily
                   font.pixelSize: Style.font.caption
@@ -1079,7 +977,7 @@ Panel {
 
               MouseArea {
                 id: itemHover
-                anchors.fill: parent
+                anchors.fill: surface
                 hoverEnabled: true
                 acceptedButtons: Qt.LeftButton | Qt.RightButton
                 cursorShape: Qt.PointingHandCursor
@@ -1101,15 +999,15 @@ Panel {
             }
           }
 
-          Text {
+          EmptyState {
             visible: filterController.count === 0 || (root.filteredSections.length === 0 && !filterController.filterText)
-            width: parent.width
             text: filterController.filterText
               ? "No matches for “" + filterController.filterText + "”"
               : (root.service && root.service.errorText !== "" ? root.service.errorText : "Nothing to watch")
-            color: root.look.muted
-            font.family: root.contentFontFamily
-            font.pixelSize: Style.font.body
+            look: root.look
+            foreground: root.contentForeground
+            fontFamily: root.contentFontFamily
+            fontSize: Style.font.body
             horizontalAlignment: Text.AlignHCenter
           }
         }
