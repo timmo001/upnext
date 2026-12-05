@@ -664,6 +664,7 @@ Panel {
                   model: root.filteredHeaderActions
 
                   PanelActionButton {
+                    radius: height / 2
                     required property var modelData
                     enabled: root.service && (modelData.actionIndex === 4
                       ? !root.service.actionBusy : root.service.canRecheck)
@@ -694,6 +695,7 @@ Panel {
               model: root.filteredActions
 
               CursorSurface {
+                radius: root.look.rowRadius
                 required property var modelData
                 width: contentColumn.width
                 implicitHeight: actionRow.implicitHeight + Style.space(12)
@@ -757,6 +759,7 @@ Panel {
               model: root.filteredAttention
 
               CursorSurface {
+                radius: root.look.rowRadius
                 required property var modelData
                 width: contentColumn.width
                 implicitHeight: attentionColumn.implicitHeight + Style.space(12)
@@ -855,6 +858,7 @@ Panel {
                 Component {
                   id: markAllButton
                   PanelActionButton {
+                    radius: height / 2
                     iconText: "󰄬"
                     tooltipText: "Mark all " + sectionColumn.modelData.markable.length
                       + (filterController.filterText ? " matching" : "") + " as watched"
@@ -893,6 +897,7 @@ Panel {
                 }
 
                 CursorSurface {
+                  radius: root.look.rowRadius
                   id: sectionLink
                   readonly property var link: sectionColumn.modelData.link
                   visible: link !== null
@@ -949,6 +954,7 @@ Panel {
             id: itemDelegate
 
             CursorSurface {
+              radius: root.look.rowRadius
               id: itemSurface
               required property var modelData
               // The latest feed's copy, so viewer counts and auto-open
@@ -1059,6 +1065,7 @@ Panel {
                 }
 
                 PanelActionButton {
+                  radius: height / 2
                   id: watchedButton
                   visible: itemSurface.markable
                   anchors.verticalCenter: parent.verticalCenter
@@ -1123,7 +1130,7 @@ Panel {
         background: BorderSurface {
           color: Commons.Color.popups.background
           borderSpec: itemMenu.menuBorderSpec
-          radius: Style.cornerRadius
+          radius: Style.space(8)
         }
 
         onOpened: {
