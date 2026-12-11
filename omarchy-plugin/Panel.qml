@@ -514,6 +514,11 @@ Panel {
     return entry.item.kind === "saved" || entry.item.source === "youtube"
   }
 
+  // YouTube videos that aren't already saved for later.
+  function canWatchLater(entry) {
+    return entry.item.source === "youtube" && entry.item.kind !== "saved"
+  }
+
   // Opens the item, or with Shift marks it watched, leaving the panel open. A
   // video saved in the playlist opens in the playlist, or on its own with Ctrl.
   function activateItem(entry, markWatched, alone) {
@@ -536,7 +541,7 @@ Panel {
       actions.push({ id: "channel", label: "Open " + entry.item.channel.name })
     if (entry.tracked !== true && (entry.item.source === "twitch" || entry.item.source === "youtube"))
       actions.push({ id: "add", label: "Add " + entry.item.channel.name + " to your channels" })
-    if (entry.item.source === "youtube" && entry.item.kind !== "saved")
+    if (canWatchLater(entry))
       actions.push({ id: "save", label: "Watch later" })
     if (canMarkWatched(entry)) actions.push({ id: "watched", label: "Mark as watched" })
     return actions
@@ -841,6 +846,7 @@ Panel {
               readonly property bool live: item.kind === "live"
               readonly property var thumbnail: root.service ? root.service.thumbnailFor(item) : null
               readonly property bool markable: root.canMarkWatched(entry)
+              readonly property bool saveable: root.canWatchLater(entry)
               readonly property bool hasCursor: filterController.cursorIndex === filterController.indexForKey(modelData.key)
               // Set by the section's card
               property real indent: 0
@@ -868,8 +874,8 @@ Panel {
 
               Row {
                 id: itemRow
-                // Above the row's MouseArea, so the watched button gets its
-                // clicks. Everything else in it lets clicks through.
+                // Above the row's MouseArea, so the watch later and watched
+                // buttons get their clicks. Everything else lets clicks through.
                 z: 1
                 anchors.left: surface.left
                 anchors.right: surface.right
@@ -916,7 +922,9 @@ Panel {
                 Column {
                   id: itemColumn
                   anchors.verticalCenter: parent.verticalCenter
-                  width: Math.max(0, parent.width - Style.space(124) - (itemSurface.markable ? watchedButton.width + itemRow.spacing : 0))
+                  width: Math.max(0, parent.width - Style.space(124)
+                    - (itemSurface.saveable ? watchLaterButton.width + itemRow.spacing : 0)
+                    - (itemSurface.markable ? watchedButton.width + itemRow.spacing : 0))
                   spacing: Style.space(2)
 
                   Text {
@@ -960,6 +968,18 @@ Panel {
                   font.family: root.contentFontFamily
                   font.pixelSize: Style.font.caption
                   horizontalAlignment: Text.AlignHCenter
+                }
+
+                PanelActionButton {
+                  radius: height / 2
+                  id: watchLaterButton
+                  visible: itemSurface.saveable
+                  anchors.verticalCenter: parent.verticalCenter
+                  iconText: "󰅐"
+                  tooltipText: "Watch later"
+                  foreground: root.contentForeground
+                  fontFamily: root.contentFontFamily
+                  onClicked: if (root.service) root.service.watchLater(itemSurface.item)
                 }
 
                 PanelActionButton {
