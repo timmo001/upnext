@@ -22,6 +22,9 @@ Panel {
   readonly property var sourceColors: service ? service.sourceColors : ({ twitch: "#a970ff", youtube: "#ff4040" })
   readonly property color liveColor: sourceColors.twitch
   readonly property var sourceIcons: ({ twitch: "󰕃", youtube: "󰗃", link: "󰌹" })
+  // The watch later and watched buttons on each row, nearly the thumbnail's
+  // height so they're easy to hit. Odd, so the glyph sits centred.
+  readonly property real rowButtonSize: Math.round(Style.space(32)) | 1
   readonly property int actionCount: 5
   readonly property var actionLabels: [
     "Recheck",
@@ -973,6 +976,7 @@ Panel {
                 PanelActionButton {
                   radius: height / 2
                   id: watchLaterButton
+                  size: root.rowButtonSize
                   visible: itemSurface.saveable
                   anchors.verticalCenter: parent.verticalCenter
                   iconText: "󰅐"
@@ -985,6 +989,7 @@ Panel {
                 PanelActionButton {
                   radius: height / 2
                   id: watchedButton
+                  size: root.rowButtonSize
                   visible: itemSurface.markable
                   anchors.verticalCenter: parent.verticalCenter
                   iconText: "󰄬"
