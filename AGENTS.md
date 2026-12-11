@@ -52,4 +52,4 @@ Run `mise run build:packages` after changing anything under `packages/`.
 
 - Pushes to `main` that touch the app publish the rolling `upnext-git` package through `.github/workflows/publish-arch-git.yml` to the signed `timmo` pacman repository. Published releases also build `upnext-bin` and publish the packages to npm and JSR.
 - Install or update only through pacman after publication succeeds. Never install a locally built binary over the packaged one.
-- Publication needs the `ARCH_REPO_DISPATCH_TOKEN` repository secret. The package allowlist lives in `timmo001/arch-repo/config/packages.json`.
+- Publication needs the `ARCH_REPO_DISPATCH_TOKEN` repository secret. The package allowlist lives in `timmo001/packages/config/packages.json`.

@@ -29,7 +29,7 @@ Releasing is a public, irreversible publish. Commit, push and create the release
 - The PKGBUILDs provide, conflict with and replace the `twitch-notifications` packages, so upgrades move people across. Keep that while anyone may still have them installed.
 - `upnext.install` enables the user service globally and starts it for the installing user. Keep upgrades to `try-restart` so a service the user stopped stays stopped.
 - The Lint package configs workflow runs namcap on PKGBUILD changes, and the shellcheck job in Lint general covers `.scripts/`.
-- Publishing needs the `ARCH_REPO_DISPATCH_TOKEN` secret, and the package names must be allowed in `timmo001/arch-repo`'s `config/packages.json`.
+- Publishing needs the `ARCH_REPO_DISPATCH_TOKEN` secret, and the package names must be allowed in `timmo001/packages`'s `config/packages.json`.
 
 ## Omarchy plugin
 
