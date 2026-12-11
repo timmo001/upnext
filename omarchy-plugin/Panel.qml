@@ -60,20 +60,46 @@ Panel {
   property string focusedSource: ""
   // Refreshed while the panel is open, so relative times stay current.
   property double now: Date.now()
-  // The item the right-click menu is open on.
+  // The item the right-click menu is open on, and its row.
   property var menuEntry: null
+  property var menuRow: null
+  // Rows just marked watched or saved for later, by row key, with the section
+  // they were in. They fold away at once instead of waiting for the feed, so
+  // the next row slides into their place and can be used straight away. A
+  // video saved for later comes back under the same key in Watch later, which
+  // is why the section is kept too.
+  property var leavingRows: ({})
+  // The row that slid into the place of the last one to leave. Feed updates
+  // keep it still, rather than the row at the top of the view, until the
+  // view is scrolled.
+  property string actionAnchorKey: ""
+  // Which of a row's actions the keys are on: the row itself, which opens it,
+  // or one of its buttons. Left and Right move along them, and the choice
+  // carries to the next row, so Enter can work down a list.
+  property string rowAction: "open"
 
   // The rows the feed calls for. panelRows only takes them over when they
   // list something different, so a check that only moved viewer counts
   // doesn't rebuild every row. Rows read those counts from the latest feed.
   readonly property var latestRows: buildPanelRows()
   property var panelRows: []
-  onLatestRowsChanged: syncRows()
+  onLatestRowsChanged: {
+    pruneLeavingRows()
+    syncRows()
+  }
   Component.onCompleted: syncRows()
   readonly property var filteredHeaderActions: filterRows("header-action")
   readonly property var filteredActions: filterRows("action")
   readonly property var filteredAttention: filterRows("attention")
   readonly property var filteredSections: buildSections()
+  readonly property var sectionsByKind: {
+    var byKind = {}
+    filteredSections.forEach(function(section) { byKind[section.kind] = section })
+    return byKind
+  }
+  // Every row by key, for the item rows, which only know their key. Set just
+  // before panelRows, so a row added for a new key always finds itself.
+  property var rowsByKey: ({})
   readonly property var navigationRows: buildNavigationRows()
   readonly property bool showActions: filteredHeaderActions.length > 0 || filteredActions.length > 0
 
@@ -170,6 +196,8 @@ Panel {
         kind: "item",
         section: sectionFor(entry),
         value: entry,
+        // Left and Right move along its buttons, when it has any.
+        adjustable: rowActions(entry).length > 1,
         primaryText: item.channel ? item.channel.name : item.title,
         secondaryText: item.channel ? item.title : "",
         tertiaryText: filterDetailFor(entry)
@@ -230,7 +258,11 @@ Panel {
   }
 
   function syncRows() {
-    if (!panelRows || !sameRows(panelRows, latestRows)) panelRows = latestRows
+    if (panelRows && sameRows(panelRows, latestRows)) return
+    var byKey = {}
+    latestRows.forEach(function(row) { byKey[row.key] = row })
+    rowsByKey = byKey
+    panelRows = latestRows
   }
 
   function filterRows(kind) {
@@ -313,7 +345,7 @@ Panel {
     if (!service) return
     var section = filteredSections.find(function(each) { return each.kind === kind })
     if (!section) return
-    service.markWatched(section.markable.map(function(entry) { return entry.value.item }))
+    markRowsWatched(section.markable, false)
   }
 
   function toggleSection(kind) {
@@ -341,6 +373,9 @@ Panel {
     expanded = openingExpanded()
     focusedSource = ""
     filterController.reset()
+    rowAction = "open"
+    actionAnchorKey = ""
+    heldSpace = 0
     if (service) service.refreshThumbnails()
     controller.show()
     Qt.callLater(function() {
@@ -365,7 +400,7 @@ Panel {
         if (wanted.indexOf(section.kind) < 0) continue
         var first = section.rows.length > 0 ? section.rows[0].key : section.toggleKey
         filterController.cursorIndex = filterController.indexForKey(first)
-        var sectionItem = sectionRepeater.itemAt(j)
+        var sectionItem = sectionCardFor(section.kind)
         if (sectionItem) {
           var point = sectionItem.mapToItem(contentColumn, 0, 0)
           panelFlick.contentY = Math.max(0, Math.min(point.y, panelFlick.contentHeight - panelFlick.height))
@@ -419,16 +454,15 @@ Panel {
     if (entry.kind === "header-action") return actionsHeader
     if (entry.kind === "action") return actionRepeater.itemAt(filteredActions.indexOf(entry))
     if (entry.kind === "attention") return attentionRepeater.itemAt(filteredAttention.indexOf(entry))
-    for (var i = 0; i < filteredSections.length; i++) {
-      var section = filteredSections[i]
-      if (section.kind !== entry.section) continue
-      var sectionItem = sectionRepeater.itemAt(i)
-      if (!sectionItem) return null
-      if (entry.kind === "toggle" || entry.kind === "mark-all") return sectionItem.heading
-      if (entry.kind === "playlist") return sectionItem.linkRow
-      return sectionItem.rowAt(section.rows.indexOf(entry))
-    }
-    return null
+    var sectionItem = sectionCardFor(entry.section)
+    if (!sectionItem) return null
+    if (entry.kind === "toggle" || entry.kind === "mark-all") return sectionItem.heading
+    if (entry.kind === "playlist") return sectionItem.linkRow
+    return sectionItem.rowFor(entry.key)
+  }
+
+  function sectionCardFor(kind) {
+    return sectionRepeater.itemAt(sections.findIndex(function(section) { return section.kind === kind }))
   }
 
   function scrollCursorIntoView() {
@@ -446,34 +480,62 @@ Panel {
     onTriggered: root.scrollCursorIntoView()
   }
 
-  // The row at the top of the view when a feed update arrives, and how far
-  // down the view it was. The view is moved back to it as the rebuilt rows
-  // are laid out, rather than jumping.
+  // The row to hold still when a feed update arrives, and where it was: the
+  // one that took the place of the last row to leave, while it's in view, or
+  // else the row at the top of the view. As the changed rows are laid out,
+  // the view moves by however far that row moved, so it stays put on screen,
+  // and a wheel scroll under way carries on from there.
   property var scrollAnchor: null
+
+  // Every item row on screen, in every section.
+  function itemRows() {
+    var items = []
+    for (var i = 0; i < sectionRepeater.count; i++) {
+      var card = sectionRepeater.itemAt(i)
+      if (card) items = items.concat(card.rowItems())
+    }
+    return items
+  }
 
   function captureScrollAnchor() {
     scrollAnchor = null
     if (!opened) return
     var rows = navigationRows
-    for (var i = 0; i < rows.length; i++) {
+    var anchor = null
+    var actionAnchor = itemForEntry(rows.find(function(row) { return row.key === actionAnchorKey }))
+    if (actionAnchor) {
+      var actionY = actionAnchor.mapToItem(contentColumn, 0, 0).y
+      if (actionY >= panelFlick.contentY && actionY < panelFlick.contentY + panelFlick.height)
+        anchor = { key: actionAnchorKey, item: actionAnchor, y: actionY }
+    }
+    for (var i = 0; !anchor && i < rows.length; i++) {
+      if (isLeaving(rows[i])) continue
       var item = itemForEntry(rows[i])
       if (!item) continue
       var y = item.mapToItem(contentColumn, 0, 0).y
       if (y + item.height <= panelFlick.contentY) continue
-      scrollAnchor = { key: rows[i].key, offset: y - panelFlick.contentY }
-      anchorTimer.restart()
-      return
+      anchor = { key: rows[i].key, item: item, y: y }
     }
+    if (!anchor) return
+    // Rows still folding away above it finish at once, or holding it still
+    // would undo their fold. It's held where it will be once they have.
+    itemRows().forEach(function(row) {
+      if (!row.leaving || row.height === 0) return
+      if (row.mapToItem(contentColumn, 0, 0).y < anchor.y) anchor.y -= row.height
+      row.finishFold()
+    })
+    scrollAnchor = { key: anchor.key, y: anchor.y }
+    anchorTimer.restart()
   }
 
   function restoreScrollAnchor() {
     if (!scrollAnchor) return
     var anchorKey = scrollAnchor.key
-    var entry = navigationRows.find(function(row) { return row.key === anchorKey })
-    var item = itemForEntry(entry)
+    var item = itemForEntry(navigationRows.find(function(row) { return row.key === anchorKey }))
     if (!item) return
-    var y = item.mapToItem(contentColumn, 0, 0).y - scrollAnchor.offset
-    panelFlick.contentY = Math.max(0, Math.min(y, panelFlick.contentHeight - panelFlick.height))
+    var y = item.mapToItem(contentColumn, 0, 0).y
+    panelFlick.shiftBy(y - scrollAnchor.y)
+    scrollAnchor.y = y
   }
 
   Connections {
@@ -522,17 +584,129 @@ Panel {
     return entry.item.source === "youtube" && entry.item.kind !== "saved"
   }
 
-  // Opens the item, or with Shift marks it watched, leaving the panel open. A
-  // video saved in the playlist opens in the playlist, or on its own with Ctrl.
-  function activateItem(entry, markWatched, alone) {
+  // Opens the item, leaving the panel open. A video saved in the playlist
+  // opens in the playlist, or on its own with Ctrl.
+  function activateItem(entry, alone) {
     if (!service) return
-    if (markWatched) {
-      if (canMarkWatched(entry)) service.markWatched(entry.item)
-      return
-    }
     service.openUrl(alone && entry.item.source === "youtube"
       ? "https://www.youtube.com/watch?v=" + entry.item.id.substring("youtube:".length)
       : entry.item.url)
+  }
+
+  // A row's actions in the order they sit along it.
+  function rowActions(entry) {
+    var actions = ["open"]
+    if (canWatchLater(entry)) actions.push("save")
+    if (canMarkWatched(entry)) actions.push("watched")
+    return actions
+  }
+
+  // The action the keys are on for this row: the chosen one when the row has
+  // it, so a Twitch row between videos keeps the choice for the next video.
+  function selectedRowAction(entry) {
+    return rowActions(entry).indexOf(rowAction) >= 0 ? rowAction : "open"
+  }
+
+  function moveRowAction(row, direction) {
+    if (row.kind !== "item") return
+    var actions = rowActions(row.value)
+    var index = actions.indexOf(selectedRowAction(row.value)) + direction
+    rowAction = actions[Math.max(0, Math.min(actions.length - 1, index))]
+  }
+
+  function runRowAction(row, action, alone) {
+    if (action === "save") saveRowForLater(row)
+    else if (action === "watched") markRowsWatched([row], true)
+    else activateItem(row.value, alone)
+  }
+
+  function isLeaving(row) {
+    return !!row && leavingRows[row.key] === row.section
+  }
+
+  // The first row after this one that isn't leaving too.
+  function keyAfter(row) {
+    var rows = navigationRows
+    var index = rows.findIndex(function(each) { return each.key === row.key })
+    for (var i = index + 1; index >= 0 && i < rows.length; i++)
+      if (!isLeaving(rows[i])) return rows[i].key
+    return ""
+  }
+
+  // Folds the rows away. With `anchored`, the row after a single one holds
+  // still through the feed update that follows, and takes the cursor if the
+  // row had it.
+  function leave(rows, anchored) {
+    holdSpaceFor(rows)
+    if (anchored && rows.length === 1) {
+      var nextKey = keyAfter(rows[0])
+      actionAnchorKey = nextKey
+      if (nextKey !== "" && filterController.cursorKey === rows[0].key)
+        filterController.selectIndex(filterController.indexForKey(nextKey))
+    }
+    var next = Object.assign({}, leavingRows)
+    rows.forEach(function(row) { next[row.key] = row.section })
+    leavingRows = next
+    leavingTimer.restart()
+  }
+
+  // Space kept under the list for rows that left while it was scrolled near
+  // its end. Without it the list would get shorter than the view reaches, so
+  // the view would pull everything above down to fill the gap, putting the
+  // row above the one that left under the pointer. It goes as you scroll up.
+  property real heldSpace: 0
+
+  function holdSpaceFor(rows) {
+    var listHeight = contentColumn.implicitHeight
+    if (listHeight <= panelFlick.height) return
+    var leaving = 0
+    rows.forEach(function(row) {
+      var item = itemForEntry(row)
+      if (item) leaving += item.height
+    })
+    var shortfall = panelFlick.contentY + panelFlick.height - (listHeight + heldSpace - leaving)
+    if (shortfall > 0) heldSpace += Math.min(shortfall, leaving)
+  }
+
+  // Lets go of as much held space as the view no longer reaches.
+  function releaseHeldSpace() {
+    if (heldSpace <= 0) return
+    var reached = panelFlick.contentY + panelFlick.height - contentColumn.implicitHeight
+    if (reached < heldSpace) heldSpace = Math.max(0, reached)
+  }
+
+  // Forgets rows the feed has caught up on.
+  function pruneLeavingRows() {
+    var next = {}
+    var count = 0
+    latestRows.forEach(function(row) {
+      if (!isLeaving(row)) return
+      next[row.key] = row.section
+      count++
+    })
+    if (count !== Object.keys(leavingRows).length) leavingRows = next
+  }
+
+  function markRowsWatched(rows, anchored) {
+    if (!service || !service.connected) return
+    var markable = rows.filter(function(row) { return canMarkWatched(row.value) && !isLeaving(row) })
+    if (markable.length === 0) return
+    leave(markable, anchored)
+    service.markWatched(markable.map(function(row) { return row.value.item }))
+  }
+
+  function saveRowForLater(row) {
+    if (!service || !service.connected || !canWatchLater(row.value) || isLeaving(row)) return
+    leave([row], true)
+    service.watchLater(row.value.item)
+  }
+
+  // Rows the feed still lists this long after they folded away come back, as
+  // the action must have failed.
+  Timer {
+    id: leavingTimer
+    interval: 20000
+    onTriggered: root.leavingRows = ({})
   }
 
   // What the item menu offers. Channels you don't track yet can be added. A
@@ -552,8 +726,9 @@ Panel {
 
   signal itemMenuRequested(string key)
 
-  function openItemMenu(entry, anchor, x, y) {
+  function openItemMenu(row, entry, anchor, x, y) {
     if (!service) return
+    menuRow = row
     menuEntry = entry
     var point = anchor.mapToItem(filterController, x, y)
     itemMenu.x = Math.max(0, Math.min(point.x, filterController.width - itemMenu.width))
@@ -563,13 +738,12 @@ Panel {
 
   function runItemAction(action) {
     var entry = menuEntry
+    var row = menuRow
     itemMenu.close()
-    if (!entry || !service) return
-    if (action === "open") activateItem(entry, false)
-    else if (action === "channel") service.openUrl(entry.item.channel.url)
+    if (!entry || !row || !service) return
+    if (action === "channel") service.openUrl(entry.item.channel.url)
     else if (action === "add") service.addChannel(entry.item)
-    else if (action === "save") service.watchLater(entry.item)
-    else if (action === "watched") service.markWatched(entry.item)
+    else runRowAction(row, action, false)
   }
 
   function activateAttention(status) {
@@ -586,8 +760,10 @@ Panel {
   function activateEntry(entry, modifiers) {
     if (entry.kind === "action" || entry.kind === "header-action") activateAction(entry.actionIndex)
     else if (entry.kind === "attention") activateAttention(entry.value)
+    // Shift+Enter marks it watched, whichever action the keys are on.
     else if (entry.kind === "item")
-      activateItem(entry.value, (modifiers & Qt.ShiftModifier) !== 0, (modifiers & Qt.ControlModifier) !== 0)
+      runRowAction(entry, (modifiers & Qt.ShiftModifier) !== 0 ? "watched" : selectedRowAction(entry.value),
+        (modifiers & Qt.ControlModifier) !== 0)
     else if (entry.kind === "playlist") openPlaylist(entry.value)
     else if (entry.kind === "toggle") toggleSection(entry.section)
     else if (entry.kind === "mark-all") markAllWatched(entry.section)
@@ -613,6 +789,7 @@ Panel {
       onRevealRequested: if (!root.scrollAnchor) revealTimer.restart()
       onActivateRequested: function(entry, modifiers) { root.activateEntry(entry, modifiers) }
       onMenuRequested: function(entry) { if (entry.kind === "item") root.itemMenuRequested(entry.key) }
+      onAdjustRequested: function(entry, direction) { root.moveRowAction(entry, direction) }
       onCloseRequested: root.close()
       onTabRequested: function(direction) { root.switchPanel(direction) }
       onRefreshRequested: root.activateAction(0)
@@ -621,12 +798,15 @@ Panel {
         id: panelFlick
         anchors.fill: parent
         contentWidth: width
-        contentHeight: contentColumn.implicitHeight
+        contentHeight: contentColumn.implicitHeight + root.heldSpace
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         flickableDirection: Flickable.VerticalFlick
         interactive: contentHeight > height
         ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+        // Scrolling moves on from the row that last slid into place.
+        onMovementStarted: root.actionAnchorKey = ""
+        onContentYChanged: root.releaseHeldSpace()
 
         Column {
           id: contentColumn
@@ -755,63 +935,114 @@ Panel {
             }
           }
 
+          // One card per kind of section, kept for as long as the panel is,
+          // so a feed update changes what's in them rather than rebuilding
+          // them. A section the filter or a disabled source leaves out hides.
           Repeater {
             id: sectionRepeater
-            model: root.filteredSections
+            model: root.sections
 
             PanelCard {
               id: sectionCard
               required property var modelData
               readonly property alias heading: sectionHeading
               readonly property alias linkRow: sectionLink
+              readonly property var section: root.sectionsByKind[modelData.kind] || ({
+                kind: modelData.kind, title: modelData.title, count: 0, loading: false, emptyText: "",
+                toggleKey: "toggle:" + modelData.kind, markAllKey: "mark-all:" + modelData.kind,
+                markable: [], rows: [], link: null
+              })
+              visible: root.sectionsByKind[modelData.kind] !== undefined
               look: root.look
 
-              function rowAt(index) {
-                return rowRepeater.itemAt(index)
+              function rowItems() {
+                var items = []
+                for (var i = 0; i < rowRepeater.count; i++) {
+                  var row = rowRepeater.itemAt(i)
+                  if (row) items.push(row)
+                }
+                return items
+              }
+
+              function rowFor(key) {
+                for (var i = 0; i < rowRepeater.count; i++) {
+                  var row = rowRepeater.itemAt(i)
+                  if (row && row.key === key) return row
+                }
+                return null
+              }
+
+              // Brings the rows in line with the section's, by key: rows that
+              // stay keep their place on screen and update in place, and only
+              // the ones that came or went are added or removed.
+              function syncRowModel() {
+                var rows = section.rows
+                var wanted = {}
+                rows.forEach(function(row) { wanted[row.key] = true })
+                for (var i = rowModel.count - 1; i >= 0; i--)
+                  if (!wanted[rowModel.get(i).key]) rowModel.remove(i)
+                for (var j = 0; j < rows.length; j++) {
+                  var at = -1
+                  for (var k = j; k < rowModel.count; k++) {
+                    if (rowModel.get(k).key === rows[j].key) {
+                      at = k
+                      break
+                    }
+                  }
+                  if (at < 0) rowModel.insert(j, { key: rows[j].key })
+                  else if (at !== j) rowModel.move(at, j, 1)
+                }
+              }
+
+              onSectionChanged: syncRowModel()
+              Component.onCompleted: syncRowModel()
+
+              ListModel {
+                id: rowModel
               }
 
               SectionHeading {
                 id: sectionHeading
-                title: sectionCard.modelData.title
-                  + (sectionCard.modelData.loading ? "" : " · " + sectionCard.modelData.count)
+                title: sectionCard.section.title
+                  + (sectionCard.section.loading ? "" : " · " + sectionCard.section.count)
                   + (filterController.filterText ? " MATCHING" : "")
                 foreground: root.contentForeground
                 fontFamily: root.contentFontFamily
                 look: root.look
                 collapsible: !filterController.filterText
-                expanded: root.expanded[sectionCard.modelData.kind] === true
-                toggleHasCursor: filterController.cursorIndex === filterController.indexForKey(sectionCard.modelData.toggleKey)
-                onToggleHovered: function(point) { root.hoverSelectAt(point, sectionCard.modelData.toggleKey) }
-                onToggleRequested: root.toggleSection(sectionCard.modelData.kind)
-                trailingControl: sectionCard.modelData.markable.length > 0 ? markAllButton : null
+                expanded: root.expanded[sectionCard.section.kind] === true
+                toggleHasCursor: filterController.cursorIndex === filterController.indexForKey(sectionCard.section.toggleKey)
+                onToggleHovered: function(point) { root.hoverSelectAt(point, sectionCard.section.toggleKey) }
+                onToggleRequested: root.toggleSection(sectionCard.section.kind)
+                trailingControl: sectionCard.section.markable.length > 0 ? markAllButton : null
 
                 Component {
                   id: markAllButton
                   PanelActionButton {
                     radius: height / 2
                     iconText: "󰄬"
-                    tooltipText: "Mark all " + sectionCard.modelData.markable.length
+                    tooltipText: "Mark all " + sectionCard.section.markable.length
                       + (filterController.filterText ? " matching" : "") + " as watched"
                     foreground: root.contentForeground
                     fontFamily: root.contentFontFamily
-                    hasCursor: filterController.cursorIndex === filterController.indexForKey(sectionCard.modelData.markAllKey)
+                    hasCursor: filterController.cursorIndex === filterController.indexForKey(sectionCard.section.markAllKey)
                     onHovered: function(hovered) {
-                      if (hovered) filterController.cursorIndex = filterController.indexForKey(sectionCard.modelData.markAllKey)
+                      if (hovered) filterController.cursorIndex = filterController.indexForKey(sectionCard.section.markAllKey)
                     }
-                    onClicked: root.markAllWatched(sectionCard.modelData.kind)
+                    onClicked: root.markAllWatched(sectionCard.section.kind)
                   }
                 }
               }
 
               Repeater {
                 id: rowRepeater
-                model: sectionCard.modelData.rows
+                model: rowModel
                 delegate: itemDelegate
               }
 
               EmptyState {
-                visible: sectionCard.modelData.count === 0 && root.expanded[sectionCard.modelData.kind] === true
-                text: sectionCard.modelData.emptyText
+                visible: sectionCard.section.count === 0 && root.expanded[sectionCard.section.kind] === true
+                text: sectionCard.section.emptyText
                 look: root.look
                 foreground: root.contentForeground
                 fontFamily: root.contentFontFamily
@@ -819,11 +1050,11 @@ Panel {
 
               PanelRow {
                 id: sectionLink
-                readonly property var link: sectionCard.modelData.link
+                readonly property var link: sectionCard.section.link
                 visible: link !== null
                 controller: filterController
                 entryKey: link ? link.key : ""
-                showDivider: sectionCard.modelData.count > 0
+                showDivider: sectionCard.section.count > 0
                 look: root.look
                 foreground: root.contentForeground
                 fontFamily: root.contentFontFamily
@@ -840,8 +1071,14 @@ Panel {
 
             Item {
               id: itemSurface
-              required property var modelData
+              required property string key
               required property int index
+              // The row, looked up by key, so a feed update that changes it
+              // updates this one in place. A row the feed has just dropped
+              // keeps its last copy while it's being removed.
+              property var modelData: root.rowsByKey[key]
+              readonly property var latestRow: root.rowsByKey[key]
+              onLatestRowChanged: if (latestRow) modelData = latestRow
               // The latest feed's copy, so viewer counts and auto-open
               // changes show without the row being rebuilt.
               readonly property var entry: (root.service && root.service.entriesById[modelData.value.item.id]) || modelData.value
@@ -851,10 +1088,50 @@ Panel {
               readonly property bool markable: root.canMarkWatched(entry)
               readonly property bool saveable: root.canWatchLater(entry)
               readonly property bool hasCursor: filterController.cursorIndex === filterController.indexForKey(modelData.key)
+              // What Enter does on the row when the cursor is on it: open it,
+              // or press one of its buttons, which is lit instead of the row.
+              readonly property string keyAction: hasCursor ? root.selectedRowAction(entry) : ""
+              readonly property bool leaving: root.isLeaving(modelData)
+              // 0 while the row shows, 1 once it has folded away.
+              property real folded: 0
               // Set by the section's card
               property real indent: 0
               width: parent ? parent.width : implicitWidth
-              implicitHeight: Math.max(root.look.controlHeight + Style.space(8), itemRow.implicitHeight + Style.space(16))
+              implicitHeight: Math.round(Math.max(root.look.controlHeight + Style.space(8), itemRow.implicitHeight + Style.space(16)) * (1 - folded))
+              opacity: 1 - folded
+              clip: folded > 0
+              // A leaving row takes no more clicks, so a quick second click
+              // lands on the row sliding into its place.
+              enabled: !leaving
+
+              Component.onCompleted: {
+                // From here on the row follows latestRow, which keeps the last
+                // copy rather than going empty when the row is dropped.
+                modelData = latestRow
+                // A row added while it's leaving starts folded.
+                if (leaving) folded = 1
+              }
+
+              function finishFold() {
+                foldAnimation.stop()
+                folded = 1
+              }
+              onLeavingChanged: {
+                if (leaving) foldAnimation.restart()
+                else {
+                  foldAnimation.stop()
+                  folded = 0
+                }
+              }
+
+              NumberAnimation {
+                id: foldAnimation
+                target: itemSurface
+                property: "folded"
+                to: 1
+                duration: Style.duration(180)
+                easing.type: Easing.OutCubic
+              }
 
               CursorSurface {
                 id: surface
@@ -862,7 +1139,7 @@ Panel {
                 width: itemSurface.width - itemSurface.indent * 2
                 height: itemSurface.height
                 radius: root.look.rowRadius
-                hasCursor: itemSurface.hasCursor
+                hasCursor: itemSurface.keyAction === "open"
                 foreground: root.contentForeground
                 accent: itemSurface.live ? root.sourceColor(itemSurface.item.source) : root.contentForeground
               }
@@ -978,12 +1255,13 @@ Panel {
                   id: watchLaterButton
                   size: root.rowButtonSize
                   visible: itemSurface.saveable
+                  hasCursor: itemSurface.keyAction === "save"
                   anchors.verticalCenter: parent.verticalCenter
                   iconText: "󰅐"
                   tooltipText: "Watch later"
                   foreground: root.contentForeground
                   fontFamily: root.contentFontFamily
-                  onClicked: if (root.service) root.service.watchLater(itemSurface.item)
+                  onClicked: root.saveRowForLater(itemSurface.modelData)
                 }
 
                 PanelActionButton {
@@ -991,12 +1269,13 @@ Panel {
                   id: watchedButton
                   size: root.rowButtonSize
                   visible: itemSurface.markable
+                  hasCursor: itemSurface.keyAction === "watched"
                   anchors.verticalCenter: parent.verticalCenter
                   iconText: "󰄬"
                   tooltipText: "Mark as watched"
                   foreground: root.contentForeground
                   fontFamily: root.contentFontFamily
-                  onClicked: if (root.service) root.service.markWatched(itemSurface.item)
+                  onClicked: root.markRowsWatched([itemSurface.modelData], true)
                 }
               }
 
@@ -1009,8 +1288,8 @@ Panel {
                 onPositionChanged: function(mouse) { root.hoverSelect(itemHover, mouse, itemSurface.modelData.key) }
                 onClicked: function(mouse) {
                   if (mouse.button === Qt.RightButton)
-                    root.openItemMenu(itemSurface.entry, itemSurface, mouse.x, mouse.y)
-                  else root.activateItem(itemSurface.entry, false, (mouse.modifiers & Qt.ControlModifier) !== 0)
+                    root.openItemMenu(itemSurface.modelData, itemSurface.entry, itemSurface, mouse.x, mouse.y)
+                  else root.activateItem(itemSurface.entry, (mouse.modifiers & Qt.ControlModifier) !== 0)
                 }
               }
 
@@ -1018,7 +1297,7 @@ Panel {
                 target: root
                 function onItemMenuRequested(key) {
                   if (key === itemSurface.modelData.key)
-                    root.openItemMenu(itemSurface.entry, itemSurface, Style.space(80), itemSurface.height)
+                    root.openItemMenu(itemSurface.modelData, itemSurface.entry, itemSurface, Style.space(80), itemSurface.height)
                 }
               }
             }
@@ -1062,6 +1341,7 @@ Panel {
         }
         onClosed: {
           root.menuEntry = null
+          root.menuRow = null
           filterController.forceActiveFocus()
         }
 

@@ -41,8 +41,12 @@ from your YouTube channels come before uploads from other subscriptions, which
 start collapsed. Type to filter, use Up and Down to move through
 the list, press Enter to open the selected item, and press Escape to clear the
 filter or close the panel. A video in the watch-later playlist opens in the
-playlist; press Ctrl+Enter, or Ctrl-click, to open it on its own. Press Shift+Enter, or click a video's checkmark, to
-mark a YouTube video or a saved item watched. The checkmark on a section
+playlist; press Ctrl+Enter, or Ctrl-click, to open it on its own. Click a
+YouTube video's clock to save it to watch later, or its checkmark to mark it
+watched; saved items have the checkmark too. The row folds away at once and the
+next one slides into its place. Left and Right move between a row and its
+buttons, and after Enter the cursor stays on the same button of the next row.
+Shift+Enter marks the selected video watched. The checkmark on a section
 heading marks the whole section watched. Right-click an item, or press the
 Menu key or Shift+F10, to
 open it or its channel, add the channel to your channels, save a YouTube video

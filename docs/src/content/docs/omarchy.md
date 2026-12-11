@@ -43,7 +43,9 @@ Every live row shows its viewer count and category.
 
 - Type to filter, use Up and Down to move, and press Enter to open the selected item. A video in your watch-later playlist opens in the playlist, so the next one plays after it. Press Ctrl+Enter, or Ctrl-click, to open the video on its own.
 - Press Enter on a section heading, or click it, to collapse or expand it.
-- Press Shift+Enter, or click the checkmark on a video, to mark a YouTube video or a saved item watched. The checkmark on a section heading marks every video in that section watched, or every matching one while you're filtering.
+- Click the clock on a YouTube video to save it to watch later, or the checkmark to mark it watched. Saved items have the checkmark too. The row folds away straight away and the next one slides into its place, so you can carry on clicking down the list.
+- Use Left and Right to move between a video's row and its buttons, then press Enter. The cursor moves to the next video and stays on the same button, so pressing Enter again works through the list. Shift+Enter marks the selected video watched from anywhere on its row.
+- The checkmark on a section heading marks every video in that section watched, or every matching one while you're filtering.
 - Right-click an item, or press the Menu key or Shift+F10, for more options: open it, open its channel, add the channel to your channels if you don't track it yet, save a YouTube video to watch later, or mark it watched. Saving moves the video into **Watch later**, out of its other section.
 - Press Ctrl+R to recheck.
 - If a source needs you to sign in, it shows at the top. Select it to run `upnext auth`.
