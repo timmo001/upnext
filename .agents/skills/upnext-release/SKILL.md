@@ -20,6 +20,14 @@ Then run `mise run version:sync` to pin each package's `@timmo001/effect-upnext-
 
 Releasing is a public, irreversible publish. Commit, push and create the release only when the user asks for each step, and use their chosen version.
 
+## Release notes
+
+Write the notes with the `groundwork-release-notes` skill, from `git log <previous version>..<release commit>`. For Up Next:
+
+- Anything that breaks a setup, script or app, such as a renamed command, flag, `--json` field, `config.yml` or `channels.yml` key, socket RPC or library export, goes under `### Breaking` with how to update them.
+- In `### Other changes`, group only what the sections above don't already explain by part: `**CLI**:`, `**Daemon**:`, `**OpenCode plugin**:`, `**Libraries**:` and `**Docs**:`. Leave out a part with nothing left to say.
+- Link new features to their page on [upnext.timmo.dev](https://upnext.timmo.dev).
+
 ## Packaging
 
 - `.scripts/linux/PKGBUILD` builds `upnext-git` from source. `publish-arch-git.yml` publishes it on pushes to `main` that touch the source, packages or packaging. Its `pkgver` comes from `package.json`.
