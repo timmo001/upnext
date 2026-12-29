@@ -18,7 +18,7 @@ The publish workflows compare the release tag with every manifest, so the tag mu
 
 Then run `mise run version:sync` to pin each package's `@timmo001/effect-upnext-shared` dependency to it, and `bun install` to refresh `bun.lock`; CI installs with `--frozen-lockfile`. Run `mise run check`, `mise run test`, `mise run build` and `mise run build:packages` before committing.
 
-Releasing is a public, irreversible publish. Commit, push and create the release only when the user asks for each step, and use their chosen version.
+Pick the next version from the latest release: a breaking change raises the major, a feature the minor, a fix the patch. A breaking release, one that makes people change their setup, is agreed with the maintainer first.
 
 ## Release notes
 
