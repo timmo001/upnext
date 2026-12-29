@@ -193,11 +193,16 @@ export class UpnextState extends Context.Service<
         yield* Ref.set(lastLibraryText, text);
       });
 
+      // An older state.json holds the only copy until a start can read library.json.
+      const unmigrated: Library = Result.isFailure(onDisk)
+        ? Struct.pick(saved, ["watched", "saved"])
+        : {};
+
       const writeTokens = (state: State) =>
-        writeState(stateFile, Struct.omit(state, ["watched", "saved"])).pipe(
-          Effect.mapError(toStateError("write", stateFile)),
-          provide,
-        );
+        writeState(stateFile, {
+          ...Struct.omit(state, ["watched", "saved"]),
+          ...unmigrated,
+        }).pipe(Effect.mapError(toStateError("write", stateFile)), provide);
 
       // Moves the library out of an older state.json on the first start.
       // Leave an unreadable library untouched until it finishes syncing.
