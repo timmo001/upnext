@@ -254,6 +254,125 @@ describe("UpnextState", () => {
     });
   });
 
+  test("writes back a watched ID missing from disk on a token-only update", async () => {
+    const result = await Effect.runPromise(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectory({ prefix: "upnext-state-" });
+        const libraryFile = path.join(root, "data", "upnext", "library.json");
+
+        yield* fs.makeDirectory(path.dirname(libraryFile), { recursive: true });
+        yield* fs.writeFileString(
+          libraryFile,
+          JSON.stringify({ watched: ["a", "b"] }),
+        );
+
+        return yield* Effect.gen(function* () {
+          const state = yield* UpnextState;
+
+          // Another machine's copy syncs over ours.
+          yield* fs.writeFileString(
+            libraryFile,
+            JSON.stringify({ watched: ["b"] }),
+          );
+
+          yield* state.update((current) => ({ ...current, ...tokens }));
+
+          return yield* summarise(libraryFile);
+        }).pipe(
+          Effect.provide(UpnextState.layer),
+          Effect.provideService(
+            ConfigProvider.ConfigProvider,
+            ConfigProvider.fromEnvRecord({
+              HOME: root,
+              XDG_STATE_HOME: path.join(root, "state"),
+              XDG_DATA_HOME: path.join(root, "data"),
+            }),
+          ),
+        );
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(Layer.mergeAll(BunFileSystem.layer, BunPath.layer)),
+      ),
+    );
+
+    expect(result.watched).toEqual(["a", "b"]);
+  });
+
+  test("moves an older state.json's library once it can be read, so removals stick", async () => {
+    const result = await Effect.runPromise(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectory({ prefix: "upnext-state-" });
+        const stateFile = path.join(root, "state", "upnext", "state.json");
+        const libraryFile = path.join(root, "data", "upnext", "library.json");
+
+        const config = ConfigProvider.fromEnvRecord({
+          HOME: root,
+          XDG_STATE_HOME: path.join(root, "state"),
+          XDG_DATA_HOME: path.join(root, "data"),
+        });
+
+        yield* fs.makeDirectory(path.dirname(stateFile), { recursive: true });
+        yield* fs.makeDirectory(path.dirname(libraryFile), { recursive: true });
+        yield* fs.writeFileString(
+          stateFile,
+          JSON.stringify({
+            watched: ["old1"],
+            saved: [savedItem, { ...savedItem, id: "link:two" }],
+          }),
+        );
+        yield* fs.writeFileString(libraryFile, '{"watched":["x"');
+
+        const recovered = yield* Effect.gen(function* () {
+          const state = yield* UpnextState;
+
+          yield* fs.writeFileString(
+            libraryFile,
+            JSON.stringify({ watched: ["x"] }),
+          );
+
+          yield* state.update((current) => ({
+            ...current,
+            saved: current.saved?.filter((item) => item.id !== savedItem.id),
+          }));
+
+          return yield* summarise(stateFile);
+        }).pipe(
+          Effect.provide(UpnextState.layer),
+          Effect.provideService(ConfigProvider.ConfigProvider, config),
+        );
+
+        return yield* Effect.gen(function* () {
+          yield* UpnextState;
+
+          return { recovered, library: yield* summarise(libraryFile) };
+        }).pipe(
+          Effect.provide(UpnextState.layer),
+          Effect.provideService(ConfigProvider.ConfigProvider, config),
+        );
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(Layer.mergeAll(BunFileSystem.layer, BunPath.layer)),
+      ),
+    );
+
+    expect(result).toEqual({
+      recovered: {
+        twitch: undefined,
+        watched: undefined,
+        saved: undefined,
+      },
+      library: {
+        twitch: undefined,
+        watched: ["old1", "x"],
+        saved: ["link:two"],
+      },
+    });
+  });
+
   test("keeps an older state.json's library until a restart can move it", async () => {
     const newTokens = {
       twitch: { accessToken: "new-access", refreshToken: "new-refresh" },
