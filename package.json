@@ -20,19 +20,19 @@
     "build:packages": "bun run --cwd packages/shared build && bun run --cwd packages/twitch build && bun run --cwd packages/youtube build && bun run --cwd packages/client build"
   },
   "dependencies": {
-    "@effect/platform-bun": "4.2.1",
+    "@effect/platform-bun": "4.2.2",
     "@timmo001/effect-upnext": "workspace:*",
     "@timmo001/effect-upnext-shared": "workspace:*",
-    "effect": "4.2.1",
+    "effect": "4.2.2",
     "@timmo001/effect-twitch": "workspace:*",
     "@timmo001/effect-youtube": "workspace:*"
   },
   "devDependencies": {
-    "@effect/tsgo": "0.78.3",
-    "@oxlint/plugins": "1.98.0",
+    "@effect/tsgo": "0.80.0",
+    "@oxlint/plugins": "1.99.0",
     "@timmo001/oxlint-rules": "0.7.1",
-    "@types/bun": "1.4.5",
-    "oxlint": "1.98.0",
+    "@types/bun": "1.5.0",
+    "oxlint": "1.99.0",
     "oxlint-tsgolint": "7.1.2000",
     "prettier": "3.10.3",
     "typescript": "7.1.2"

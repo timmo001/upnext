@@ -32,7 +32,7 @@ USAGE
   upnext agent tools [flags]
 
 FLAGS
-  --json    Print as JSON (the only format)
+  --json    Print as JSON (the only format) (default: true)
 
 INHERITED FLAGS
   --socket string    Path to the daemon socket (default: $UPNEXT_SOCK, then $XDG_RUNTIME_DIR/upnext/upnext.sock)

@@ -2,8 +2,8 @@ min_version = "2025.1.0"
 
 [tools]
 node = "26.15.1"
-bun = "1.4.5"
-pitchfork = "2.39.0"
+bun = "1.5.0"
+pitchfork = "2.41.0"
 # The linters the shared hk pre-push hook runs.
 uv = "0.14.0"
 # yamllint's PyYAML has no wheels for Python 3.15 yet, which mise lock needs.
@@ -67,13 +67,33 @@ depends = ["install"]
 run = "bun run format:check"
 
 [tasks.check]
-description = "Lint, type-check, and verify formatting"
-depends = ["lint", "typecheck", "format:check"]
+description = "Lint, type-check, and verify formatting and generated docs"
+depends = ["lint", "typecheck", "format:check", "docs:gen:check"]
 
 [tasks."docs:gen"]
 description = "Regenerate the docs command reference from the CLI's help"
 depends = ["install"]
 run = "bun scripts/generate-cli-reference.ts"
+
+[tasks."docs:gen:check"]
+description = "Regenerate the command reference, failing if that changed it"
+depends = ["install"]
+# Compares contents, not git diff, so regenerated pages that aren't committed yet pass.
+run = '''
+# Skips a missing folder or file, so the generator still runs and puts it back
+generated() {
+  find docs/src/content/docs/commands docs/commands-sidebar.json -type f -exec cksum {} + 2>/dev/null || true
+}
+before=$(generated)
+bun scripts/generate-cli-reference.ts
+# A line that isn't in both lists is a page that was edited, added or removed
+stale=$(printf '%s\n' "$before" "$(generated)" | sort | uniq -u | cut -d' ' -f3- | sort -u)
+if [ -n "$stale" ]; then
+  echo "Generated docs were stale. They're regenerated now, so commit the changes to:" >&2
+  echo "$stale" >&2
+  exit 1
+fi
+'''
 
 [tasks."docs:install"]
 description = "Install docs dependencies"
@@ -90,6 +110,8 @@ run = ["rm -rf .blume/.cache/vite", "bun run dev"]
 [tasks."docs:build"]
 description = "Build the docs site"
 depends = ["docs:install"]
+# The aggregate check also regenerates the pages the build reads.
+wait_for = ["docs:gen:check"]
 dir = "docs"
 run = "bun run build"
 
