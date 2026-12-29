@@ -9,6 +9,7 @@ import {
   Path,
   PubSub,
   Ref,
+  Result,
   Schema,
   Stream,
   String as Str,
@@ -139,14 +140,13 @@ export class UpnextState extends Context.Service<
         (cause: { readonly message: string }) =>
           new StateError({ message: `${action} ${file}: ${cause.message}` });
 
-      // A library that can't be read is left alone rather than failing, as
-      // it may be partway through syncing. The next write replaces it.
+      // A library that can't be read is left alone rather than overwritten,
+      // as it may be partway through syncing.
       const loadLibrary = readLibrary(libraryFile).pipe(
-        Effect.catch((cause) =>
-          Effect.logWarning(`Couldn't read ${libraryFile}`, cause.message).pipe(
-            Effect.as(Option.none()),
-          ),
+        Effect.tapError((cause) =>
+          Effect.logWarning(`Couldn't read ${libraryFile}`, cause.message),
         ),
+        Effect.result,
         provide,
       );
 
@@ -156,61 +156,87 @@ export class UpnextState extends Context.Service<
       );
 
       const onDisk = yield* loadLibrary;
+      const loaded = Result.isSuccess(onDisk) ? onDisk.success : Option.none();
 
-      const initial = Option.match(onDisk, {
-        onNone: () => saved,
-        onSome: ({ library }) =>
-          mergeLibrary(saved, {
-            ...library,
-            // Keeps anything still saved in an older state.json.
-            saved: Arr.unionWith(
-              library.saved ?? [],
-              saved.saved ?? [],
-              (a, b) => a.id === b.id,
-            ),
-          }),
-      });
-
-      const libraryText = yield* encodeLibrary(initial).pipe(
-        Effect.mapError(toStateError("encode", libraryFile)),
+      // What an older state.json still holds, until library.json has it too.
+      const unmigrated = yield* Ref.make<Library>(
+        Struct.pick(saved, ["watched", "saved"]),
       );
+
+      const isUnmigrated = Effect.map(
+        Ref.get(unmigrated),
+        ({ watched, saved }) => watched !== undefined || saved !== undefined,
+      );
+
+      const withLibrary = (
+        state: State,
+        file: Option.Option<{ readonly library: Library }>,
+      ) =>
+        Effect.map(Ref.get(unmigrated), (older) =>
+          Option.match(file, {
+            onNone: () => state,
+            onSome: ({ library }) =>
+              mergeLibrary(state, {
+                ...library,
+                // Keeps anything still saved in an older state.json.
+                saved: Arr.unionWith(
+                  library.saved ?? [],
+                  older.saved ?? [],
+                  (a, b) => a.id === b.id,
+                ),
+              }),
+          }),
+        );
+
+      const initial = yield* withLibrary(saved, loaded);
 
       // The library file's text as this daemon last read or wrote it, so its
       // own writes don't count as changes.
       const lastLibraryText = yield* Ref.make(
-        Option.match(onDisk, { onNone: () => "", onSome: ({ text }) => text }),
+        Option.match(loaded, { onNone: () => "", onSome: ({ text }) => text }),
       );
 
-      const writeLibrary = Effect.fn("UpnextState.writeLibrary")(function* (
-        text: string,
+      const writeTokens = (state: State, keep: Library) =>
+        writeState(stateFile, {
+          ...Struct.omit(state, ["watched", "saved"]),
+          ...keep,
+        }).pipe(Effect.mapError(toStateError("write", stateFile)), provide);
+
+      // Writes the library unless the file already holds it, then finishes
+      // moving it out of an older state.json.
+      const saveLibrary = Effect.fn("UpnextState.saveLibrary")(function* (
+        file: Option.Option<{ readonly text: string }>,
+        state: State,
       ) {
-        if (text === (yield* Ref.get(lastLibraryText))) {
-          return;
+        const text = yield* encodeLibrary(state).pipe(
+          Effect.mapError(toStateError("encode", libraryFile)),
+        );
+
+        if (!Option.exists(file, (current) => current.text === text)) {
+          yield* writePrivate(libraryFile, text).pipe(
+            Effect.mapError(toStateError("write", libraryFile)),
+            provide,
+          );
+
+          yield* Ref.set(lastLibraryText, text);
         }
 
-        yield* writePrivate(libraryFile, text).pipe(
-          Effect.mapError(toStateError("write", libraryFile)),
-          provide,
-        );
-
-        yield* Ref.set(lastLibraryText, text);
+        if (yield* isUnmigrated) {
+          yield* writeTokens(state, {});
+          yield* Ref.set(unmigrated, {});
+        }
       });
 
-      const writeTokens = (state: State) =>
-        writeState(stateFile, Struct.omit(state, ["watched", "saved"])).pipe(
-          Effect.mapError(toStateError("write", stateFile)),
-          provide,
-        );
-
-      // Moves the library out of an older state.json on the first start.
-      yield* writeLibrary(libraryText);
-
-      if (saved.watched !== undefined || saved.saved !== undefined) {
-        yield* writeTokens(initial);
+      // Leave an unreadable library untouched until it finishes syncing.
+      if (Result.isSuccess(onDisk)) {
+        yield* saveLibrary(onDisk.success, initial);
       }
 
       const ref = yield* SynchronizedRef.make(initial);
       const changes = yield* PubSub.unbounded<void>();
+
+      const libraryChanged = (before: State, after: State) =>
+        after.watched !== before.watched || after.saved !== before.saved;
 
       // Writes happen inside the ref's lock, so the files match memory. The
       // library is read first, so a change synced from another machine isn't
@@ -218,24 +244,25 @@ export class UpnextState extends Context.Service<
       const update = (f: (state: State) => State) =>
         SynchronizedRef.updateEffect(ref, (current) =>
           Effect.gen(function* () {
-            const fresh = Option.match(yield* loadLibrary, {
-              onNone: () => current,
-              onSome: ({ library }) => mergeLibrary(current, library),
-            });
+            const onDisk = yield* loadLibrary;
+
+            const fresh = Result.isSuccess(onDisk)
+              ? yield* withLibrary(current, onDisk.success)
+              : current;
 
             const next = f(fresh);
 
-            yield* writeLibrary(
-              yield* encodeLibrary(next).pipe(
-                Effect.mapError(toStateError("encode", libraryFile)),
-              ),
-            );
+            if (Result.isSuccess(onDisk)) {
+              yield* saveLibrary(onDisk.success, next);
+            } else if (libraryChanged(fresh, next)) {
+              return yield* toStateError("read", libraryFile)(onDisk.failure);
+            }
 
             if (
               next.twitch !== current.twitch ||
               next.youtube !== current.youtube
             ) {
-              yield* writeTokens(next);
+              yield* writeTokens(next, yield* Ref.get(unmigrated));
             }
 
             return next;
@@ -247,15 +274,29 @@ export class UpnextState extends Context.Service<
           const onDisk = yield* loadLibrary;
 
           if (
-            Option.isNone(onDisk) ||
-            onDisk.value.text === (yield* Ref.get(lastLibraryText))
+            Result.isFailure(onDisk) ||
+            Option.isNone(onDisk.success) ||
+            onDisk.success.value.text === (yield* Ref.get(lastLibraryText))
           ) {
             return [false, current] as const;
           }
 
-          yield* Ref.set(lastLibraryText, onDisk.value.text);
+          yield* Ref.set(lastLibraryText, onDisk.success.value.text);
 
-          return [true, mergeLibrary(current, onDisk.value.library)] as const;
+          const next = yield* withLibrary(current, onDisk.success);
+
+          if (yield* isUnmigrated) {
+            yield* saveLibrary(onDisk.success, next).pipe(
+              Effect.catch((error) =>
+                Effect.logWarning(
+                  "Couldn't move the library out of state.json",
+                  error.message,
+                ),
+              ),
+            );
+          }
+
+          return [true, next] as const;
         }),
       ).pipe(
         Effect.flatMap((changed) =>
@@ -310,10 +351,13 @@ export class UpnextState extends Context.Service<
             return [false, current] as const;
           }
 
-          const fresh = Option.match(yield* loadLibrary, {
-            onNone: () => current,
-            onSome: ({ library }) => mergeLibrary(current, library),
-          });
+          const onDisk = yield* loadLibrary;
+
+          if (Result.isFailure(onDisk)) {
+            return [false, current] as const;
+          }
+
+          const fresh = yield* withLibrary(current, onDisk.success);
 
           const next: State = {
             ...fresh,
@@ -323,11 +367,7 @@ export class UpnextState extends Context.Service<
             ),
           };
 
-          yield* writeLibrary(
-            yield* encodeLibrary(next).pipe(
-              Effect.mapError(toStateError("encode", libraryFile)),
-            ),
-          );
+          yield* saveLibrary(onDisk.success, next);
 
           yield* Effect.forEach(
             conflicts,

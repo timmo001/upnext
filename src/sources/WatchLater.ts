@@ -96,6 +96,10 @@ export class WatchLater extends Context.Service<
       const markSeen = Effect.fn("WatchLater.markSeen")(function* (
         items: ReadonlyArray<MediaItem>,
       ) {
+        if (Arr.isReadonlyArrayEmpty(items)) {
+          return;
+        }
+
         const ids = Arr.map(items, (item) => item.id);
 
         yield* state
