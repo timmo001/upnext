@@ -66,7 +66,8 @@ The panel has two switches:
   switch needs it running.
 - **Start at login**: off stops `upnext.service` starting with your desktop
   session, and you can still start it from the panel. It works while the daemon
-  is stopped, and package upgrades keep it.
+  is stopped, and package upgrades keep it. If you've masked the unit, starting
+  it from the panel removes the mask and leaves this off.
 
 The plugin follows `upnext watch --json`, so the panel updates as soon as the
 feed changes. While the daemon is stopped, it looks every five seconds for the

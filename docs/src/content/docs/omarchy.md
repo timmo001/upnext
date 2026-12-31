@@ -59,7 +59,7 @@ The button beside **Recheck** stops `upnext.service` while it's running and star
 Two switches sit under the actions:
 
 - **Open live channels by itself** turns [opening channels as they go live](/running#opening-channels-by-itself) off or on. It needs the daemon running. **Open live auto-open channels** opens them either way.
-- **Start at login** turns [starting with your desktop session](/running#stop-and-start-at-login) off or on. It works while the daemon is stopped, you can still start it by hand, and package upgrades keep your choice.
+- **Start at login** turns [starting with your desktop session](/running#stop-and-start-at-login) off or on. It works while the daemon is stopped, you can still start it by hand, and package upgrades keep your choice. If you've masked the unit, starting it from the panel removes the mask and leaves this off.
 
 ## Keyboard shortcuts
 

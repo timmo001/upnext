@@ -23,6 +23,14 @@ unmask_unit() {
   systemctl --user unmask --runtime "$unit"
 }
 
+switch_login_off() {
+  mkdir -p "$(dirname "$login_off")"
+  ln -sfn /dev/null "$login_off"
+  # Older releases were wanted by default.target.
+  rm -f "$config/default.target.wants/$unit"
+  systemctl --user daemon-reload
+}
+
 case "${1:-}" in
   status)
     # The daemon can also be run by hand, which only its socket shows.
@@ -44,6 +52,9 @@ case "${1:-}" in
       "$masked" "$login" "$listening"
     ;;
   start)
+    # A masked unit doesn't start at login. Removing the mask to start it now
+    # mustn't change that.
+    [[ "$(property "$unit" LoadState)" != masked ]] || switch_login_off
     unmask_unit
     systemctl --user reset-failed "$unit" 2>/dev/null || true
     # Returns once the start is queued, so the panel can follow it.
@@ -61,11 +72,7 @@ case "${1:-}" in
     systemctl --user daemon-reload
     ;;
   login-off)
-    mkdir -p "$(dirname "$login_off")"
-    ln -sfn /dev/null "$login_off"
-    # Older releases were wanted by default.target.
-    rm -f "$config/default.target.wants/$unit"
-    systemctl --user daemon-reload
+    switch_login_off
     ;;
   *)
     echo "usage: ${0##*/} status [socket] | start | stop | login-on | login-off" >&2
