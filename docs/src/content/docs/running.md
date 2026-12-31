@@ -23,6 +23,28 @@ journalctl --user -u upnext.service -f
 
 A healthy start logs `Listening` with the socket path. The service restarts 5 seconds after it fails.
 
+## Stop and start at login
+
+The [Omarchy panel](/omarchy) stops and starts the service, and its **Start at login** switch turns off starting with your desktop session while still letting you start it by hand. The switch links `~/.config/systemd/user/graphical-session.target.wants/upnext.service` to `/dev/null`, which package upgrades leave alone. Without the panel, do the same:
+
+```bash
+mkdir -p ~/.config/systemd/user/graphical-session.target.wants
+ln -sfn /dev/null ~/.config/systemd/user/graphical-session.target.wants/upnext.service
+systemctl --user daemon-reload
+```
+
+To turn it back on, delete that link and run `systemctl --user daemon-reload`. `systemctl --user disable` alone does nothing with the Arch package, which enables the service for every user.
+
+## Opening channels by itself
+
+Channels with `open: true` open in your browser as they go live. After the computer wakes, Up Next checks straight away, so a channel that went live while it slept opens then. To stop every channel opening by itself:
+
+```bash
+upnext auto-open off
+```
+
+`upnext auto-open on` turns it back on, and `upnext auto-open` prints which it is. The daemon keeps the setting across restarts. Channels still open when you ask, with `upnext recheck --open`.
+
 ## Upgrades
 
 The Arch package restarts a running service after an upgrade, so it uses the new binary straight away. For other installs, restart it yourself:

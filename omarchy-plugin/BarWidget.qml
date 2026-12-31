@@ -50,10 +50,14 @@ BarWidget {
   readonly property StatusColors status: StatusColors {}
   readonly property color warningColor: status.warning
   readonly property bool disconnected: !upnext || upnext.statusState === "inactive"
+  // Stopped on purpose, or on its way up or down, isn't a fault.
+  readonly property bool faulted: disconnected && (!upnext
+    || upnext.serviceState === "failed" || upnext.serviceState === "unavailable")
   readonly property string displayText: root.hoverRevealed ? "󰒭 0" : "󰒭"
-  readonly property color displayColor: root.disconnected ? status.failed : status.muted
+  readonly property color displayColor: root.faulted ? status.failed : status.muted
   readonly property string tooltipText: {
-    if (root.disconnected) return "Up Next is unavailable"
+    if (!upnext) return "Up Next is unavailable"
+    if (root.disconnected) return upnext.statusText
     return upnext.issues.concat([upnext.summary]).join("\n")
   }
 
@@ -152,7 +156,8 @@ BarWidget {
       IpcHandler {
         target: "timmo.upnext"
         function recheck(): void { if (root.upnext) root.upnext.recheck(false) }
-        function restart(): void { if (root.upnext) root.upnext.restart() }
+        function start(): void { if (root.upnext) root.upnext.start() }
+        function stop(): void { if (root.upnext) root.upnext.stop() }
         function open(): void { root.open() }
         function close(): void { root.close() }
         function show(): void { root.open() }
@@ -180,7 +185,7 @@ BarWidget {
     onPressed: function(buttonCode) {
       if (!root.upnext) return
       if (buttonCode === Qt.MiddleButton) root.upnext.recheck(false)
-      else if (buttonCode === Qt.RightButton) root.upnext.restart()
+      else if (buttonCode === Qt.RightButton) root.upnext.toggleService()
       else root.togglePanel()
     }
 

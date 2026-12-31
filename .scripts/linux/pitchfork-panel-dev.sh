@@ -39,7 +39,8 @@ socket_path="${XDG_RUNTIME_DIR:?}/upnext/dev.sock"
 sed -i \
   -e "s|property string commandPath: \"upnext\"|property string commandPath: \"$repo_dir/.scripts/linux/upnext-dev.sh\"|" \
   -e "s|property string socketPath: \"\"|property string socketPath: \"$socket_path\"|" \
-  -e "s|property var restartCommand: .*|property var restartCommand: [\"mise\", \"-C\", \"$repo_dir\", \"run\", \"serve:daemon:restart\"]|" \
+  -e "s|property var serviceCommand: .*|property var serviceCommand: [\"bash\", \"$repo_dir/.scripts/linux/pitchfork-service.sh\"]|" \
+  -e "/replace(\/\^file/d" \
   "$plugin_dir/Service.qml"
 printf 'Published %s to %s\n' "$source_dir" "$plugin_dir"
 

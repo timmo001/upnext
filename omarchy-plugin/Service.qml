@@ -22,7 +22,9 @@ Item {
   property string commandPath: "upnext"
   // Empty uses the daemon's default socket.
   property string socketPath: ""
-  property var restartCommand: ["systemctl", "--user", "restart", "upnext.service"]
+  // Reads and controls the user service, which the daemon can't do for itself.
+  property var serviceCommand: ["bash",
+    decodeURIComponent(String(Qt.resolvedUrl("service.sh")).replace(/^file:\/\//, ""))]
   property var thumbnails: ({})
   // Thumbnails are decoded at this width, enough for the panel's 64px rows on
   // a 2x display, rather than at the 320px to 440px they're served at.
@@ -31,8 +33,49 @@ Item {
   // Brand colours, lifted so they read on a dark bar.
   readonly property var sourceColors: ({ twitch: "#a970ff", youtube: "#ff4040" })
 
-  readonly property bool restarting: restartFeedback.running
-  readonly property bool actionBusy: actionProcess.running || restarting
+  // The last service.sh status, or null until it has answered.
+  property var unit: null
+  // The service.sh action in flight: start, stop, login-on or login-off.
+  property string controlAction: ""
+  // A start is followed until the daemon answers or is seen to have failed.
+  property bool awaitingStart: false
+  // Why the last start failed, until the daemon answers or something else is
+  // asked.
+  property string startError: ""
+  // Why the last stop or switch failed.
+  property string controlError: ""
+  // Whether live channels open by themselves, and whether the daemon has said.
+  property bool autoOpen: true
+  property bool autoOpenKnown: false
+
+  // running, starting, stopping, stopped, failed or unavailable.
+  readonly property string serviceState: {
+    if (controlAction === "stop") return "stopping"
+    if (connected) return "running"
+    if (startError !== "") return "failed"
+    if (unit && (unit.sub === "auto-restart" || unit.active === "failed")) return "failed"
+    if (awaitingStart || (unit && unit.active === "activating")) return "starting"
+    if (unit && unit.active === "inactive" && !unit.socket) return "stopped"
+    return "unavailable"
+  }
+  // Whether the service action on offer is Stop rather than Start.
+  readonly property bool canStop: connected || (!!unit
+    && (unit.active === "active" || unit.active === "activating" || unit.active === "reloading"))
+  // Why there's no daemon to talk to, or empty while it's answering.
+  readonly property string statusText: {
+    if (serviceState === "running") return ""
+    if (serviceState === "stopped") return "Up Next is stopped"
+    if (serviceState === "starting") return "Starting Up Next"
+    if (serviceState === "stopping") return "Stopping Up Next"
+    if (serviceState === "failed") return startError || "Up Next keeps failing to start"
+    return "Up Next is unavailable"
+  }
+  readonly property bool controlBusy: controlProcess.running || awaitingStart
+  // A start that hasn't answered yet can still be stopped.
+  readonly property bool serviceActionEnabled: canStop ? !controlProcess.running : !controlBusy
+  readonly property bool startsAtLogin: !!unit && unit.login === true
+
+  readonly property bool actionBusy: actionProcess.running
   readonly property bool canRecheck: connected && !actionBusy
   // The latest feed's entry for each item ID, so rows can show viewer counts
   // that change every check without being rebuilt.
@@ -112,8 +155,12 @@ Item {
       items = nextItems
       offline = Array.isArray(feed.offline) ? feed.offline : []
       if (!samePlaylist(watchLaterPlaylist, nextPlaylist)) watchLaterPlaylist = nextPlaylist
+      autoOpenKnown = typeof feed.autoOpen === "boolean"
+      autoOpen = feed.autoOpen !== false
       connected = true
       errorText = ""
+      awaitingStart = false
+      startError = ""
       pruneThumbnails()
     } catch (error) {
       errorText = "Invalid feed from Up Next"
@@ -170,10 +217,84 @@ Item {
     runAction(command(openLive ? ["recheck", "--open"] : ["recheck"]))
   }
 
-  function restart() {
-    if (actionBusy) return
-    restartFeedback.restart()
-    runAction(restartCommand)
+  function setAutoOpen(enabled) {
+    if (!connected || !autoOpenKnown) return
+    controlError = ""
+    runAction(command(["auto-open", enabled ? "on" : "off"]))
+  }
+
+  function refreshStatus() {
+    if (statusProcess.running) return
+    // A status read while an action runs would be out of date by its end.
+    if (controlProcess.running) return
+    statusProcess.running = true
+  }
+
+  // The daemon creates the socket once it listens, so there's nothing to
+  // watch while the service is stopped. Without a status, try anyway.
+  function watch() {
+    if (watchProcess.running) return
+    if (unit && !unit.socket && unit.active !== "active" && unit.active !== "reloading") return
+    watchProcess.running = true
+  }
+
+  function applyStatus(text) {
+    // Read before the action now running, so it's already out of date.
+    if (controlProcess.running) return
+    try {
+      unit = JSON.parse(String(text || "").trim())
+    } catch (error) {
+      unit = null
+    }
+    if (awaitingStart && unit && (unit.sub === "auto-restart" || unit.active === "failed")) {
+      awaitingStart = false
+      startError = "Up Next failed to start"
+    }
+    watch()
+  }
+
+  function control(action) {
+    if (controlProcess.running) return
+    startError = ""
+    controlError = ""
+    awaitingStart = false
+    controlAction = action
+    controlProcess.running = true
+  }
+
+  function start() {
+    if (canStop || controlBusy) return
+    // Drops the last status, so an earlier failure isn't read as this one's.
+    unit = null
+    control("start")
+    awaitingStart = true
+    startTimeout.restart()
+  }
+
+  function stop() {
+    if (canStop) control("stop")
+  }
+
+  function toggleService() {
+    if (canStop) stop()
+    else start()
+  }
+
+  function setStartAtLogin(enabled) {
+    if (unit) control(enabled ? "login-on" : "login-off")
+  }
+
+  function controlFailed(action, output) {
+    var lines = String(output || "").trim().split("\n")
+    var reason = lines[lines.length - 1] || "systemctl failed"
+    if (action === "start") {
+      awaitingStart = false
+      startError = "Up Next failed to start: " + reason
+    } else if (action === "stop") {
+      controlError = "Couldn't stop Up Next: " + reason
+    } else {
+      controlError = "Couldn't change Start at login: " + reason
+    }
   }
 
   // Takes one item or a list, and marks them in a single call.
@@ -210,10 +331,9 @@ Item {
   }
 
   // Streams the feed now and after every change. The process exits when the
-  // daemon stops, and reconnects shortly after.
+  // daemon stops.
   Process {
     id: watchProcess
-    running: true
     command: root.command(["watch", "--json"])
     // The watcher is a Bun program, whose garbage collector otherwise wakes
     // every second while it waits for the next feed. Every 5 seconds still
@@ -223,27 +343,66 @@ Item {
       onRead: function(line) { root.applyFeed(line) }
     }
     stderr: StdioCollector { waitForEnd: true }
-    onExited: {
-      root.disconnect()
-      reconnect.restart()
-    }
+    // The timer below looks again. Looking from here would relaunch a watcher
+    // that can't connect straight away.
+    onExited: root.disconnect()
   }
 
   Process {
     id: actionProcess
     command: root.actionCommand
     stdout: StdioCollector { waitForEnd: true }
-    stderr: StdioCollector { waitForEnd: true }
+    stderr: StdioCollector { id: actionErrors; waitForEnd: true }
+    onExited: function(exitCode) {
+      if (exitCode !== 0 && root.actionCommand.indexOf("auto-open") >= 0)
+        root.controlError = "Couldn't change it: " + String(actionErrors.text || "").trim()
+    }
+  }
+
+  Process {
+    id: statusProcess
+    command: root.serviceCommand.concat(["status"], root.socketPath ? [root.socketPath] : [])
+    stdout: StdioCollector {
+      id: statusOutput
+      waitForEnd: true
+    }
+    onExited: root.applyStatus(statusOutput.text)
+  }
+
+  Process {
+    id: controlProcess
+    command: root.serviceCommand.concat([root.controlAction])
+    stdout: StdioCollector { waitForEnd: true }
+    stderr: StdioCollector { id: controlErrors; waitForEnd: true }
+    onExited: function(exitCode) {
+      if (exitCode !== 0) root.controlFailed(root.controlAction, controlErrors.text)
+      root.controlAction = ""
+      // After the process has stopped running, so the read isn't skipped.
+      Qt.callLater(root.refreshStatus)
+    }
+  }
+
+  // While there's no daemon, watches for one, however it was started.
+  Timer {
+    interval: root.awaitingStart ? 500 : 5000
+    running: !root.connected
+    repeat: true
+    triggeredOnStart: true
+    onTriggered: root.refreshStatus()
   }
 
   Timer {
-    id: reconnect
-    interval: root.restarting ? 500 : 5000
-    onTriggered: if (!watchProcess.running) watchProcess.running = true
-  }
-
-  Timer {
-    id: restartFeedback
-    interval: 5000
+    id: startTimeout
+    interval: 15000
+    onTriggered: {
+      if (!root.awaitingStart) return
+      // Still on its way, such as waiting for the network.
+      if (root.unit && root.unit.active === "activating") {
+        restart()
+        return
+      }
+      root.awaitingStart = false
+      root.startError = "Up Next didn't start within 15 seconds"
+    }
   }
 }

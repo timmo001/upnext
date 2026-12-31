@@ -25,20 +25,25 @@ Panel {
   // The watch later and watched buttons on each row, nearly the thumbnail's
   // height so they're easy to hit. Odd, so the glyph sits centred.
   readonly property real rowButtonSize: Math.round(Style.space(32)) | 1
-  readonly property int actionCount: 5
+  readonly property int actionCount: 7
   readonly property var actionLabels: [
     "Recheck",
     "Open live auto-open channels",
     "Open Twitch following",
     "Open YouTube subscriptions",
-    "Restart Up Next"
+    service && service.canStop ? "Stop Up Next" : "Start Up Next",
+    "Open live channels by itself",
+    "Start at login"
   ]
-  readonly property var actionIcons: ["󰑐", "󰏌", "󰕃", "󰗃", "󰜉"]
+  readonly property var actionIcons: ["󰑐", "󰏌", "󰕃", "󰗃",
+    service && service.canStop ? "󰓛" : "󰐊", "󰐒", "󰍂"]
   readonly property var actionUrls: [
     "",
     "",
     "https://www.twitch.tv/directory/following/live",
     "https://www.youtube.com/feed/subscriptions",
+    "",
+    "",
     ""
   ]
   // Live channels from channels.yml, in its order, then other followed
@@ -376,7 +381,10 @@ Panel {
     rowAction = "open"
     actionAnchorKey = ""
     heldSpace = 0
-    if (service) service.refreshThumbnails()
+    if (service) {
+      service.refreshThumbnails()
+      service.refreshStatus()
+    }
     controller.show()
     Qt.callLater(function() {
       panelFlick.contentY = 0
@@ -567,11 +575,39 @@ Panel {
     else if (index === 1) {
       service.recheck(true)
       close()
-    } else if (index === 4) service.restart()
+    } else if (index === 4) {
+      if (service.serviceActionEnabled) service.toggleService()
+    } else if (index === 5) service.setAutoOpen(!service.autoOpen)
+    else if (index === 6) service.setStartAtLogin(!service.startsAtLogin)
     else {
       service.openUrl(actionUrls[index])
       close()
     }
+  }
+
+  // The two switch rows: whether each is on, can be changed and what it means.
+  function switchOn(index) {
+    if (!service) return false
+    return index === 5 ? service.autoOpen : service.startsAtLogin
+  }
+
+  function switchKnown(index) {
+    if (!service) return false
+    if (index === 5) return service.connected && service.autoOpenKnown
+    return service.unit !== null
+  }
+
+  function switchDetail(index) {
+    if (!service) return ""
+    if (index === 5) {
+      if (!service.connected) return "Start Up Next to change this"
+      if (!service.autoOpenKnown) return "Needs a newer Up Next"
+      return service.autoOpen ? "On: channels set to auto-open do when they go live"
+        : "Off: channels only open when you ask"
+    }
+    if (service.unit === null) return "Checking the service"
+    return service.startsAtLogin ? "On: starts with your desktop session"
+      : "Off: only starts when you start it"
   }
 
   // Saved items, and any YouTube video, live or not. Twitch streams can't be.
@@ -816,13 +852,20 @@ Panel {
 
           PanelHeader {
             title: "Up Next"
-            meta: root.service && root.service.restarting ? "Restarting Up Next"
-              : (!root.service || root.service.statusState === "inactive"
-                ? "Up Next is unavailable"
-                : root.service.issues.concat([root.service.summary]).join(" · "))
-            detail: root.service && root.service.restarting ? "RESTARTING"
-              : (!root.service || !root.service.connected ? "OFFLINE"
-                : (root.service.issues.length > 0 ? "ATTENTION" : "CONNECTED"))
+            meta: {
+              if (!root.service) return "Up Next is unavailable"
+              var lines = root.service.controlError ? [root.service.controlError] : []
+              return lines.concat(root.service.serviceState === "running"
+                ? root.service.issues.concat([root.service.summary])
+                : [root.service.statusText]).join(" · ")
+            }
+            detail: {
+              if (!root.service || root.service.serviceState === "unavailable") return "OFFLINE"
+              if (root.service.serviceState !== "running")
+                return root.service.serviceState.toUpperCase()
+              return root.service.issues.length > 0 || root.service.controlError
+                ? "ATTENTION" : "CONNECTED"
+            }
             foreground: root.contentForeground
             look: root.look
             fontFamily: root.contentFontFamily
@@ -861,11 +904,12 @@ Panel {
                       radius: height / 2
                       required property var modelData
                       enabled: root.service && (modelData.actionIndex === 4
-                        ? !root.service.actionBusy : root.service.canRecheck)
+                        ? root.service.serviceActionEnabled : root.service.canRecheck)
                       iconText: root.actionIcons[modelData.actionIndex]
-                      tooltipText: modelData.actionIndex === 4 && root.service && root.service.restarting
-                        ? "Restarting Up Next" : modelData.primaryText
-                      foreground: modelData.actionIndex === 4
+                      tooltipText: modelData.actionIndex === 4 && root.service
+                        && root.service.controlBusy && !root.service.canStop
+                        ? "Starting Up Next" : modelData.primaryText
+                      foreground: modelData.actionIndex === 4 && root.service && root.service.canStop
                         ? (root.bar ? root.bar.urgent : Commons.Color.urgent)
                         : root.contentForeground
                       fontFamily: root.contentFontFamily
@@ -885,8 +929,10 @@ Panel {
               model: root.filteredActions
 
               PanelRow {
+                id: actionRow
                 required property var modelData
                 required property int index
+                readonly property bool isSwitch: modelData.actionIndex >= 5
                 controller: filterController
                 entryKey: modelData.key
                 showDivider: index > 0
@@ -895,7 +941,23 @@ Panel {
                 fontFamily: root.contentFontFamily
                 icon: root.actionIcons[modelData.actionIndex]
                 primaryText: root.actionLabels[modelData.actionIndex]
+                secondaryText: isSwitch ? root.switchDetail(modelData.actionIndex) : ""
+                trailingControl: isSwitch ? switchControl : null
                 onActivated: root.activateAction(modelData.actionIndex)
+
+                Component {
+                  id: switchControl
+
+                  ToggleSwitch {
+                    // The row takes the click.
+                    interactive: false
+                    // Left out rather than guessed while the state isn't known.
+                    visible: root.switchKnown(actionRow.modelData.actionIndex)
+                    checked: root.switchOn(actionRow.modelData.actionIndex)
+                    opacity: actionRow.modelData.actionIndex === 6 && root.service.controlBusy ? 0.4 : 1
+                    foreground: root.contentForeground
+                  }
+                }
               }
             }
           }
@@ -1307,7 +1369,8 @@ Panel {
             visible: filterController.count === 0 || (root.filteredSections.length === 0 && !filterController.filterText)
             text: filterController.filterText
               ? "No matches for “" + filterController.filterText + "”"
-              : (root.service && root.service.errorText !== "" ? root.service.errorText : "Nothing to watch")
+              : (root.service && (root.service.statusText || root.service.errorText)
+                || "Nothing to watch")
             look: root.look
             foreground: root.contentForeground
             fontFamily: root.contentFontFamily

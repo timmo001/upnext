@@ -25,7 +25,7 @@ Counts of zero are left out. When nothing is live and there's nothing new, the w
 
 - Click to open the panel.
 - Middle-click to recheck every source.
-- Right-click to restart `upnext.service`.
+- Right-click to stop `upnext.service`, or to start it when it's stopped.
 
 ## The panel
 
@@ -51,6 +51,15 @@ Every live row shows its viewer count and category.
 - If a source needs you to sign in, it shows at the top. Select it to run `upnext auth`.
 
 The panel follows `upnext watch --json`, so it updates as soon as the feed changes. When the daemon restarts, the panel reconnects within a few seconds.
+
+## Stop, start and switches
+
+The button beside **Recheck** stops `upnext.service` while it's running and starts it while it's stopped. A stopped service reads as **Up Next is stopped**, and a start that fails says so. The panel notices within five seconds when the daemon is started another way.
+
+Two switches sit under the actions:
+
+- **Open live channels by itself** turns [opening channels as they go live](/running#opening-channels-by-itself) off or on. It needs the daemon running. **Open live auto-open channels** opens them either way.
+- **Start at login** turns [starting with your desktop session](/running#stop-and-start-at-login) off or on. It works while the daemon is stopped, you can still start it by hand, and package upgrades keep your choice.
 
 ## Keyboard shortcuts
 
@@ -82,7 +91,8 @@ The plugin exposes the `timmo.upnext` IPC target:
 | `twitch` | Opens the panel on live channels, or closes it if it's already there |
 | `youtube` | Opens the panel on new uploads, or closes it if it's already there |
 | `recheck` | Checks every source now |
-| `restart` | Restarts `upnext.service` |
+| `start` | Starts `upnext.service` |
+| `stop` | Stops `upnext.service` |
 
 ```bash
 omarchy-shell timmo.upnext youtube

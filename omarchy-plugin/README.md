@@ -55,17 +55,29 @@ of its other section. With a watch-later playlist set, the last row of Watch
 later opens it on YouTube.
 Press Ctrl+R to recheck every source.
 
-Middle-click the widget to recheck. Right-click it to restart the daemon.
+Middle-click the widget to recheck. Right-click it to stop Up Next, or to start
+it when it's stopped. The panel's header button does the same.
+
+The panel has two switches:
+
+- **Open live channels by itself**: off stops every channel opening as it goes
+  live, including ones set to auto-open. **Open live auto-open channels** and
+  `upnext recheck --open` still open them. The daemon keeps the setting, so the
+  switch needs it running.
+- **Start at login**: off stops `upnext.service` starting with your desktop
+  session, and you can still start it from the panel. It works while the daemon
+  is stopped, and package upgrades keep it.
 
 The plugin follows `upnext watch --json`, so the panel updates as soon as the
-feed changes. If the daemon stops, the plugin reconnects every five seconds.
+feed changes. While the daemon is stopped, it looks every five seconds for the
+service or its socket, and connects once it's started by any route.
 Live previews refresh when the panel opens and every minute while it stays
 open. Each item keeps its last loaded image until a replacement loads.
 
 The plugin exposes the `timmo.upnext` shell IPC target with `recheck`,
-`restart`, `open`, `close`, `show`, `hide`, `toggle`, `twitch` and `youtube`
-methods. `twitch` opens the panel on live channels and `youtube` on new
-uploads, and each closes the panel if it's already there. Bind them to keys:
+`start`, `stop`, `open`, `close`, `show`, `hide`, `toggle`, `twitch` and
+`youtube` methods. `twitch` opens the panel on live channels and `youtube` on
+new uploads, and each closes the panel if it's already there. Bind them to keys:
 
 ```bash
 omarchy-shell timmo.upnext twitch
@@ -114,12 +126,19 @@ The plugin runs these local commands:
 ```text
 upnext watch --json
 upnext recheck [--open]
+upnext auto-open on|off
 upnext watched <id>
 upnext auth <source>
-systemctl --user restart upnext.service
+bash service.sh status|start|stop|login-on|login-off
 xdg-open <URL>
 omarchy-launch-webapp <URL>
 ```
+
+`service.sh` reads and controls `upnext.service` with `systemctl --user`
+(`show`, `start`, `stop`, `reset-failed`, `unmask`, `enable` and
+`daemon-reload`). Turning **Start at login** off links
+`~/.config/systemd/user/graphical-session.target.wants/upnext.service` to
+`/dev/null`; turning it on removes that link.
 
 The daemon, not the plugin, holds tokens and API keys, talks to Twitch and
 YouTube, sends notifications and applies auto-open rules. The plugin opens the

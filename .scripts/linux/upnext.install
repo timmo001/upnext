@@ -27,6 +27,10 @@ _upnext_installing_user() {
 
 # Runs systemctl --user for the installing user, if they have a running user session.
 _upnext_user_systemctl() {
+  _upnext_user_systemctl_output "$@" >/dev/null
+}
+
+_upnext_user_systemctl_output() {
   local user="$1"
   shift
   local uid
@@ -44,7 +48,19 @@ _upnext_user_systemctl() {
   runuser -u "$user" -- env \
     XDG_RUNTIME_DIR="$runtime_dir" \
     DBUS_SESSION_BUS_ADDRESS="unix:path=$bus_path" \
-    systemctl --user "$@" >/dev/null 2>&1
+    systemctl --user "$@" 2>/dev/null
+}
+
+# Refreshes the user's own link, unless their session doesn't want the unit:
+# they have Start at login off, and reenable would put it back.
+_upnext_user_reenable() {
+  local wants
+
+  wants="$(_upnext_user_systemctl_output "$1" show graphical-session.target --property=Wants --value)" || return 1
+
+  case " $wants " in
+    *" $_upnext_unit "*) _upnext_user_systemctl "$1" reenable "$_upnext_unit" ;;
+  esac
 }
 
 _upnext_configure_user_service() {
@@ -63,14 +79,15 @@ _upnext_configure_user_service() {
 
   if [ -n "$user" ]; then
     _upnext_user_systemctl "$user" daemon-reload &&
-      _upnext_user_systemctl "$user" reenable "$_upnext_unit" &&
+      _upnext_user_reenable "$user" &&
       _upnext_user_systemctl "$user" "$activate" "$_upnext_unit"
   fi
 
   cat <<'EOF'
 upnext: installed user service upnext.service
 
-- Enabled for future desktop sessions (graphical-session.target).
+- Enabled for future desktop sessions (graphical-session.target), unless the
+  user has Start at login off.
 - If the installing user has a running user session, it was started for them too.
 - Each user's settings live in ~/.config/upnext/config.yml and channels.yml. A twitch-notifications config is imported on first run.
 
