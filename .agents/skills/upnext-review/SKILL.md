@@ -37,6 +37,7 @@ Fix only what the changeset introduces:
 - Unused fields, options or exports the change adds, especially in the published packages.
 - Hand-written JavaScript where an Effect module does the job (`Array`, `Option`, `String`, `Record`, `HashSet`, `Order`), and Node or Bun calls where an Effect platform service exists.
 - Shared schemas in `packages/client`, or upnext config, state or socket knowledge in `packages/twitch` or `packages/youtube`.
+- A panel change that breaks a rule of Groundwork's [Omarchy panels page](https://groundwork.timmo.dev/platforms/desktop/panels).
 - Comments heavier than the surrounding code, writing that doesn't match the repository's voice, and anything that breaks `AGENTS.md`.
 
 Run `mise run check`, `mise run test` and `mise run build`, and `mise run build:packages` when `packages/` changed. Commit one coherent change at a time.
