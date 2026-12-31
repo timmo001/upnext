@@ -17,7 +17,7 @@ The changeset is the scope: review and change only what it introduces or makes w
 - Recent commits: the range the user names, such as `git diff <base>..HEAD`.
 - Uncommitted work: `git diff` and `git diff --staged`, plus new files from `git status`.
 
-Once the changed files are known, load every other skill that matches them or the work, and apply it within the changeset. That includes this repository's skills, `upnext-commands`, `upnext-sources`, `upnext-docs` and `upnext-release`, and the shared ones for Effect, TypeScript, testing and writing. This skill sets the review process; the others set the rules for what's being reviewed.
+Once the changed files are known, load every other skill that matches them or the work, and apply it within the changeset. That includes this repository's skills, `upnext-commands`, `upnext-sources`, `upnext-docs` and `upnext-release`, and the shared ones for Effect, TypeScript, testing and writing, plus `omarchy-shell-quickshell` and `groundwork-interfaces` for panel changes. This skill sets the review process; the others set the rules for what's being reviewed.
 
 ## 2. Check claims
 
