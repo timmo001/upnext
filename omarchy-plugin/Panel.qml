@@ -19,6 +19,7 @@ Panel {
   readonly property color contentForeground: bar ? bar.foreground : Commons.Color.foreground
   readonly property string contentFontFamily: bar ? bar.fontFamily : Style.font.family
   readonly property PanelLook look: PanelLook { foreground: root.contentForeground }
+  readonly property StatusColors statusColors: StatusColors {}
   readonly property var sourceColors: service ? service.sourceColors : ({ twitch: "#a970ff", youtube: "#ff4040" })
   readonly property color liveColor: sourceColors.twitch
   readonly property var sourceIcons: ({ twitch: "󰕃", youtube: "󰗃", link: "󰌹" })
@@ -364,6 +365,11 @@ Panel {
   function toggleSection(kind) {
     var next = Object.assign({}, expanded)
     next[kind] = !next[kind]
+    // Folding takes the cursor's row with it, so the cursor goes to the
+    // heading. Mark all stays on the heading, so it keeps the cursor.
+    var entry = navigationRows[filterController.cursorIndex]
+    if (!next[kind] && entry && entry.section === kind && entry.kind !== "mark-all")
+      filterController.cursorIndex = filterController.indexForKey("toggle:" + kind)
     expanded = next
   }
 
@@ -450,19 +456,8 @@ Panel {
     return itemForEntry(filterController.selectedEntry())
   }
 
-  // Where the pointer last selected a row from. Qt resends hover each frame
-  // when rows move under a still pointer, so scrolling or a feed update
-  // would otherwise move the selection to whatever row ends up under it.
-  property point hoverPoint: Qt.point(-1, -1)
-
-  function hoverSelect(area, mouse, key) {
-    hoverSelectAt(area.mapToGlobal(mouse.x, mouse.y), key)
-  }
-
-  function hoverSelectAt(point, key) {
-    if (point.x === hoverPoint.x && point.y === hoverPoint.y) return
-    hoverPoint = point
-    filterController.cursorIndex = filterController.indexForKey(key)
+  function hoverSelect(item, position, key) {
+    filterController.hoverKey(key, item.mapToGlobal(position.x, position.y))
   }
 
   function itemForEntry(entry) {
@@ -915,52 +910,39 @@ Panel {
                 Row {
                   spacing: Style.space(4)
 
+                  // Recheck, then Stop or Start. Each shows that it's waiting.
                   Repeater {
-                    model: root.filteredHeaderActions.filter(function(entry) { return entry.actionIndex !== 4 })
-
-                    PanelActionButton {
-                      radius: height / 2
-                      required property var modelData
-                      anchors.verticalCenter: parent.verticalCenter
-                      enabled: root.service && root.service.canRecheck
-                      iconText: root.actionIcons[modelData.actionIndex]
-                      tooltipText: modelData.primaryText
-                      foreground: root.contentForeground
-                      fontFamily: root.contentFontFamily
-                      hasCursor: filterController.cursorIndex === filterController.indexForKey(modelData.key)
-                      onHovered: function(hovered) {
-                        if (hovered) filterController.cursorIndex = filterController.indexForKey(modelData.key)
-                      }
-                      onClicked: root.activateAction(modelData.actionIndex)
-                    }
-                  }
-
-                  // Stop or Start, which shows that it's waiting.
-                  Repeater {
-                    model: root.filteredHeaderActions.filter(function(entry) { return entry.actionIndex === 4 })
+                    model: root.filteredHeaderActions.slice().sort(function(a, b) {
+                      return a.actionIndex - b.actionIndex
+                    })
 
                     PanelButton {
+                      id: headerButton
                       required property var modelData
+                      readonly property bool control: modelData.actionIndex === 4
                       anchors.verticalCenter: parent.verticalCenter
                       variant: "plain"
-                      pending: !!root.service && (root.service.serviceState === "starting"
-                        || root.service.serviceState === "stopping")
+                      pending: !!root.service && (control
+                        ? root.service.serviceState === "starting" || root.service.serviceState === "stopping"
+                        : root.service.actionBusy)
                       // A disabled button dims rather than pulses.
-                      enabled: !!root.service && (root.service.serviceActionEnabled || pending)
+                      enabled: !!root.service && (pending
+                        || (control ? root.service.serviceActionEnabled : root.service.canRecheck))
                       icon: root.actionIcons[modelData.actionIndex]
                       iconSize: Style.font.icon
-                      tooltipText: root.service && root.service.controlBusy && !root.service.canStop
+                      tooltipText: control && root.service && root.service.controlBusy && !root.service.canStop
                         ? "Starting Up Next" : modelData.primaryText
-                      foreground: root.service && root.service.canStop
-                        ? (root.bar ? root.bar.urgent : Commons.Color.urgent)
-                        : root.contentForeground
+                      foreground: control && root.service && root.service.canStop
+                        ? statusColors.failed : root.contentForeground
                       fontFamily: root.contentFontFamily
                       look: root.look
                       hasCursor: filterController.cursorIndex === filterController.indexForKey(modelData.key)
-                      onHovered: function(hovered) {
-                        if (hovered) filterController.cursorIndex = filterController.indexForKey(modelData.key)
-                      }
                       onClicked: root.activateAction(modelData.actionIndex)
+
+                      HoverHandler {
+                        onPointChanged: if (hovered)
+                          root.hoverSelect(headerButton, point.position, headerButton.modelData.key)
+                      }
                     }
                   }
                 }
@@ -1000,15 +982,15 @@ Panel {
 
             SectionHeading {
               id: settingsHeading
-              title: "Settings" + (filterController.filterText
-                ? " · " + root.filteredSettings.length + " MATCHING" : "")
+              title: "Settings"
+              detail: filterController.filterText ? root.filteredSettings.length + " matching" : ""
               foreground: root.contentForeground
               fontFamily: root.contentFontFamily
               look: root.look
               collapsible: !filterController.filterText
               expanded: root.settingsShown
               toggleHasCursor: filterController.cursorIndex === filterController.indexForKey("toggle:settings")
-              onToggleHovered: function(point) { root.hoverSelectAt(point, "toggle:settings") }
+              onToggleHovered: function(point) { filterController.hoverKey("toggle:settings", point) }
               onToggleRequested: root.toggleSection("settings")
             }
 
@@ -1031,6 +1013,9 @@ Panel {
 
                 ToggleSwitch {
                   rounded: true
+                  // The row shows the cursor, so the switch draws no ring.
+                  cursorRing: false
+                  height: Math.max(implicitHeight, root.look.controlHeight)
                   // Left out rather than guessed while the state isn't known.
                   visible: root.switchKnown(settingRow.modelData.actionIndex)
                   checked: root.switchOn(settingRow.modelData.actionIndex)
@@ -1156,13 +1141,14 @@ Panel {
                 collapsible: !filterController.filterText
                 expanded: root.expanded[sectionCard.section.kind] === true
                 toggleHasCursor: filterController.cursorIndex === filterController.indexForKey(sectionCard.section.toggleKey)
-                onToggleHovered: function(point) { root.hoverSelectAt(point, sectionCard.section.toggleKey) }
+                onToggleHovered: function(point) { filterController.hoverKey(sectionCard.section.toggleKey, point) }
                 onToggleRequested: root.toggleSection(sectionCard.section.kind)
                 trailingControl: sectionCard.section.markable.length > 0 ? markAllButton : null
 
                 Component {
                   id: markAllButton
                   PanelActionButton {
+                    id: markAll
                     radius: height / 2
                     iconText: "󰄬"
                     tooltipText: "Mark all " + sectionCard.section.markable.length
@@ -1170,10 +1156,12 @@ Panel {
                     foreground: root.contentForeground
                     fontFamily: root.contentFontFamily
                     hasCursor: filterController.cursorIndex === filterController.indexForKey(sectionCard.section.markAllKey)
-                    onHovered: function(hovered) {
-                      if (hovered) filterController.cursorIndex = filterController.indexForKey(sectionCard.section.markAllKey)
-                    }
                     onClicked: root.markAllWatched(sectionCard.section.kind)
+
+                    HoverHandler {
+                      onPointChanged: if (hovered)
+                        root.hoverSelect(markAll, point.position, sectionCard.section.markAllKey)
+                    }
                   }
                 }
               }
@@ -1542,7 +1530,10 @@ Panel {
               anchors.fill: parent
               hoverEnabled: true
               cursorShape: Qt.PointingHandCursor
-              onPositionChanged: itemMenu.contentItem.currentIndex = parent.index
+              onPositionChanged: function(mouse) {
+                if (filterController.pointerMovedTo(mapToGlobal(mouse.x, mouse.y)))
+                  itemMenu.contentItem.currentIndex = parent.index
+              }
               onClicked: root.runItemAction(parent.modelData.id)
             }
           }
