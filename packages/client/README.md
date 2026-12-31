@@ -76,8 +76,9 @@ const liveCount = Effect.gen(function* () {
 - `ListCandidates({ source })` returns the followed Twitch channels or YouTube subscriptions that aren't in `channels.yml` yet, each with the `name` that `AddChannel` takes. It needs that source signed in.
 - `QueueAdd({ url, title })` saves a URL to watch later and returns the saved item.
 - `MarkWatched({ ids })` hides YouTube videos or removes saved items, in one state write.
+- `SetAutoOpen({ enabled })` switches opening live channels by itself on or off, for every channel. The daemon keeps it, and the feed's `autoOpen` says which it is. With it off, `Recheck` with `open` still opens them.
 
-These fail with `SourceError` when a source can't do what was asked, and `MarkWatched` fails with `ItemNotFound` for an unknown ID, without marking any of them.
+These fail with `SourceError` when a source can't do what was asked, `MarkWatched` fails with `ItemNotFound` for an unknown ID, without marking any of them, and `SetAutoOpen` fails with `SettingError` when the setting can't be saved.
 
 ## Errors
 

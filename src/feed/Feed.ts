@@ -163,6 +163,8 @@ export interface FeedStoreService {
   readonly setWatchLaterPlaylist: (
     playlist: Option.Option<WatchLaterPlaylist>,
   ) => Effect.Effect<void>;
+  // Says whether live channels open by themselves.
+  readonly setAutoOpen: (enabled: boolean) => Effect.Effect<void>;
   // Drops an item straight away, such as one marked watched.
   readonly remove: (ids: ReadonlyArray<string>) => Effect.Effect<void>;
 }
@@ -221,6 +223,8 @@ export class FeedStore extends Context.Service<FeedStore, FeedStoreService>()(
               onSome: (watchLaterPlaylist) => ({ ...feed, watchLaterPlaylist }),
             }),
           ),
+        setAutoOpen: (autoOpen) =>
+          SubscriptionRef.update(ref, (feed) => ({ ...feed, autoOpen })),
         remove: (ids) => {
           const removed = HashSet.fromIterable(ids);
 

@@ -71,6 +71,9 @@ export const Feed = Schema.Struct({
   // Tracked channels that aren't live, in channels.yml order. Only Twitch
   // reports them. Missing from daemons that don't send them.
   offline: Schema.optional(Schema.Array(OfflineChannel)),
+  // Whether live channels set to auto-open open by themselves. Missing from
+  // daemons without the switch, which always do.
+  autoOpen: Schema.optional(Schema.Boolean),
 });
 
 export type Feed = typeof Feed.Type;

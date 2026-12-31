@@ -45,11 +45,19 @@ const libraryFields = {
 };
 
 // What the daemon writes for itself, kept apart from the files you edit.
-// Tokens stay in state.json on each machine. The library (watched and saved)
-// has its own file, so it can be synced between machines.
-export const State = Schema.Struct({ ...tokenFields, ...libraryFields });
+// Tokens and settings changed while it runs stay in state.json on each
+// machine. The library (watched and saved) has its own file, so it can be
+// synced between machines.
+export const State = Schema.Struct({
+  ...tokenFields,
+  ...libraryFields,
+  // Whether live channels open by themselves. Missing means they do.
+  autoOpen: Schema.optional(Schema.Boolean),
+});
 
 export type State = typeof State.Type;
+
+export const autoOpenEnabled = (state: State) => state.autoOpen ?? true;
 
 export const Library = Schema.Struct(libraryFields);
 
@@ -260,7 +268,8 @@ export class UpnextState extends Context.Service<
 
             if (
               next.twitch !== current.twitch ||
-              next.youtube !== current.youtube
+              next.youtube !== current.youtube ||
+              next.autoOpen !== current.autoOpen
             ) {
               yield* writeTokens(next, yield* Ref.get(unmigrated));
             }

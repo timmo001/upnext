@@ -48,7 +48,8 @@ import { UpnextConfig } from "../config/Config.js";
 import { pollDelay } from "../config/quietHours.js";
 import { Desktop } from "../desktop/Desktop.js";
 import { FeedStore } from "../feed/Feed.js";
-import { UpnextState } from "../state/State.js";
+import { autoOpenEnabled, UpnextState } from "../state/State.js";
+import { itemsToOpen } from "./autoOpen.js";
 import { candidateOrder } from "./candidates.js";
 import { listenForCode, twitchSignIn } from "./signIn.js";
 import { wakeups } from "./wakeups.js";
@@ -330,11 +331,13 @@ export class TwitchSource extends Context.Service<
                 : []
               : Arr.filter(fresh, ({ tracked }) => tracked);
 
-            const toOpen = open
-              ? Arr.filter(items, ({ autoOpen }) => autoOpen)
-              : startup
-                ? []
-                : Arr.filter(fresh, ({ autoOpen }) => autoOpen);
+            const toOpen = itemsToOpen({
+              asked: open,
+              startup,
+              enabled: autoOpenEnabled(yield* state.get),
+              items,
+              fresh,
+            });
 
             yield* Effect.forEach(toAnnounce, announce, { discard: true });
 

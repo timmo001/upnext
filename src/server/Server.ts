@@ -13,14 +13,14 @@ import {
 import { FetchHttpClient } from "effect/http";
 import { RpcSerialization, RpcServer } from "effect/rpc";
 import { Socket, SocketServer } from "effect/socket";
-import { SourceError, UpnextRpcs } from "@timmo001/effect-upnext";
+import { SettingError, SourceError, UpnextRpcs } from "@timmo001/effect-upnext";
 import type { Source } from "@timmo001/effect-upnext-shared";
 import { Desktop } from "../desktop/Desktop.js";
 import { FeedStore } from "../feed/Feed.js";
 import { TwitchSource } from "../sources/Twitch.js";
 import { WatchLater } from "../sources/WatchLater.js";
 import { YouTubeSource } from "../sources/YouTube.js";
-import { UpnextState } from "../state/State.js";
+import { autoOpenEnabled, UpnextState } from "../state/State.js";
 
 const Handlers = UpnextRpcs.toLayer(
   Effect.gen(function* () {
@@ -28,6 +28,9 @@ const Handlers = UpnextRpcs.toLayer(
     const twitch = yield* TwitchSource;
     const youtube = yield* YouTubeSource;
     const watchLater = yield* WatchLater;
+    const state = yield* UpnextState;
+
+    yield* feed.setAutoOpen(autoOpenEnabled(yield* state.get));
 
     const recheckSource = (source: Source, open: boolean) => {
       switch (source) {
@@ -116,6 +119,13 @@ const Handlers = UpnextRpcs.toLayer(
       QueueAdd: ({ url, title }) =>
         watchLater.add(url, Option.fromUndefinedOr(title)),
       MarkWatched: ({ ids }) => watchLater.markWatched(ids),
+      SetAutoOpen: ({ enabled }) =>
+        state
+          .update((previous) => ({ ...previous, autoOpen: enabled }))
+          .pipe(
+            Effect.mapError(({ message }) => new SettingError({ message })),
+            Effect.andThen(feed.setAutoOpen(enabled)),
+          ),
     });
   }),
 );

@@ -211,6 +211,32 @@ const recheck = Command.make(
     ),
 ).pipe(Command.withDescription("Check sources now instead of waiting"));
 
+const autoOpen = Command.make(
+  "auto-open",
+  {
+    setting: Argument.Literals("setting", ["on", "off"]).pipe(
+      Argument.withDescription("on or off. Prints which it is when left out"),
+      Argument.optional,
+    ),
+  },
+  ({ setting }) =>
+    withDaemon(
+      Effect.gen(function* () {
+        const client = yield* UpnextClient;
+
+        yield* Option.match(setting, {
+          onNone: () =>
+            Effect.flatMap(client.GetFeed(), (value) =>
+              printLine((value.autoOpen ?? true) ? "on" : "off"),
+            ),
+          onSome: (value) => client.SetAutoOpen({ enabled: value === "on" }),
+        });
+      }),
+    ),
+).pipe(
+  Command.withDescription("Switch opening live channels by itself on or off"),
+);
+
 const channelName = Argument.String("name").pipe(
   Argument.withDescription("A Twitch login or a YouTube channel ID"),
 );
@@ -578,6 +604,7 @@ upnext.pipe(
     feed,
     watch,
     recheck,
+    autoOpen,
     auth,
     channel,
     queue,

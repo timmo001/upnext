@@ -9,6 +9,8 @@ import {
   MarkWatchedRequest,
   QueueAddRequest,
   RecheckRequest,
+  SetAutoOpenRequest,
+  SettingError,
   SignInRequest,
   SignInResult,
   SourceError,
@@ -60,5 +62,11 @@ export class UpnextRpcs extends RpcGroup.make(
   Rpc.make("MarkWatched", {
     payload: MarkWatchedRequest,
     error: Schema.Union([ItemNotFound, SourceError]),
+  }),
+  // Switches opening live channels by itself on or off. The feed's `autoOpen`
+  // says which it is.
+  Rpc.make("SetAutoOpen", {
+    payload: SetAutoOpenRequest,
+    error: SettingError,
   }),
 ) {}

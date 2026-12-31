@@ -57,6 +57,18 @@ export const MarkWatchedRequest = Schema.Struct({
 
 export type MarkWatchedRequest = typeof MarkWatchedRequest.Type;
 
+export const SetAutoOpenRequest = Schema.Struct({
+  enabled: Schema.Boolean,
+});
+
+export type SetAutoOpenRequest = typeof SetAutoOpenRequest.Type;
+
+// The daemon couldn't keep a changed setting.
+export class SettingError extends Schema.TaggedError<SettingError>()(
+  "SettingError",
+  { message: Schema.String },
+) {}
+
 // A source couldn't do what was asked, such as add an unknown channel.
 export class SourceError extends Schema.TaggedError<SourceError>()(
   "SourceError",

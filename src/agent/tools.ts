@@ -13,6 +13,7 @@ import {
   MarkWatchedRequest,
   QueueAddRequest,
   RecheckRequest,
+  SetAutoOpenRequest,
   UpnextClient,
 } from "@timmo001/effect-upnext";
 import { Duration, Effect, Predicate, Schema } from "effect";
@@ -237,6 +238,16 @@ export const agentTools: ReadonlyArray<AgentTool> = [
       withUpnext((client) =>
         client.Recheck({ ...input, open: input.open ?? false }),
       ).pipe(Effect.as(ok)),
+  }),
+  tool({
+    name: "auto_open",
+    description:
+      "Switch opening live channels by itself on or off, for every channel. The feed's autoOpen says which it is.",
+    access: "write",
+    input: SetAutoOpenRequest,
+    output: Ok,
+    run: (input) =>
+      withUpnext((client) => client.SetAutoOpen(input)).pipe(Effect.as(ok)),
   }),
   tool({
     name: "queue_add",

@@ -12,7 +12,7 @@ from `upnext agent tools --json`. Without it, fall back to the CLI with
 call says it can't reach it, tell the person to start `upnext serve` (the
 `upnext` user service) and stop.
 
-`feed`, `candidates` and `agent tools` only read. `recheck`, `queue_add`,
+`feed`, `candidates` and `agent tools` only read. `recheck`, `auto_open`, `queue_add`,
 `mark_watched`, `channel_add` and `channel_remove` write: Code Mode asks the
 person before each. Never run a write unless the person asked for it.
 
@@ -27,3 +27,6 @@ person before each. Never run a write unless the person asked for it.
    the feed yet, by the name `channel_add` takes. `channel_add` follows a
    Twitch login or YouTube channel ID, or changes its auto-open and
    notification settings; `channel_remove` stops following one.
+5. `auto_open` (`upnext auto-open on|off`) switches opening live channels by
+   itself for every channel. The feed's `autoOpen` says which it is. While it's
+   off, `recheck` with `open` still opens them.

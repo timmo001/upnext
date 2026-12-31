@@ -81,7 +81,7 @@ youtube:
 
 - `twitch`: Twitch logins, in the order they show in the feed. Up Next also shows every channel you follow that's live, after these.
 - `youtube`: YouTube channel IDs, the part after `/channel/` in a channel's URL. Their live streams come after your Twitch channels'.
-- `open`: open the channel in your browser as soon as it goes live. Defaults to `false`.
+- `open`: open the channel in your browser as soon as it goes live, including one that went live while the computer slept. Defaults to `false`. [One switch](/running#opening-channels-by-itself) stops every channel opening without changing this.
 - `notify.live`: YouTube only. Notify when the channel goes live. Defaults to `true`.
 - `notify.uploads`: YouTube only. Notify about the channel's new uploads. Defaults to `false`.
 
@@ -91,7 +91,7 @@ If you keep `channels.yml` in a dotfiles repository and link it into place with 
 
 ## State
 
-The daemon keeps your Twitch and Google tokens in `$XDG_STATE_HOME/upnext/state.json`, which is usually `~/.local/state/upnext/state.json`. They belong to that computer, so don't sync this file.
+The daemon keeps your Twitch and Google tokens in `$XDG_STATE_HOME/upnext/state.json`, which is usually `~/.local/state/upnext/state.json`. The [auto-open switch](/running#opening-channels-by-itself) is kept there too. They belong to that computer, so don't sync this file.
 
 Videos you've marked watched and your watch-later queue go in `$XDG_DATA_HOME/upnext/library.json`, which is usually `~/.local/share/upnext/library.json`. You don't need to edit either file.
 
