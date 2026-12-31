@@ -36,14 +36,12 @@ Panel {
     "Start at login"
   ]
   readonly property var actionIcons: ["󰑐", "󰏌", "󰕃", "󰗃",
-    service && service.canStop ? "󰓛" : "󰐊", "󰐒", "󰍂"]
+    service && service.canStop ? "󰓛" : "󰐊"]
   readonly property var actionUrls: [
     "",
     "",
     "https://www.twitch.tv/directory/following/live",
     "https://www.youtube.com/feed/subscriptions",
-    "",
-    "",
     ""
   ]
   // Live channels from channels.yml, in its order, then other followed
@@ -59,7 +57,7 @@ Panel {
     { kind: "upload", title: "NEW UPLOADS", sources: ["youtube"], empty: "All caught up" },
     { kind: "other", title: "OTHER UPLOADS", sources: ["youtube"], empty: "All caught up" }
   ]
-  readonly property var defaultExpanded: ({ live: true, followed: true, offline: false, upcoming: false, upload: true, other: false, saved: true })
+  readonly property var defaultExpanded: ({ settings: false, live: true, followed: true, offline: false, upcoming: false, upload: true, other: false, saved: true })
   property var expanded: defaultExpanded
   // The source the panel was last opened on, so its bind can close it again.
   property string focusedSource: ""
@@ -96,6 +94,10 @@ Panel {
   readonly property var filteredHeaderActions: filterRows("header-action")
   readonly property var filteredActions: filterRows("action")
   readonly property var filteredAttention: filterRows("attention")
+  readonly property var filteredSettings: filterRows("setting")
+  // Folded away until asked for, or a filter is looking through them.
+  readonly property bool settingsShown: filterController.filterText !== "" || expanded.settings === true
+  readonly property var shownSettings: settingsShown ? filteredSettings : []
   readonly property var filteredSections: buildSections()
   readonly property var sectionsByKind: {
     var byKind = {}
@@ -170,10 +172,13 @@ Panel {
   function buildPanelRows() {
     var rows = []
     for (var i = 0; i < actionCount; i++) {
+      // The last two are the Settings card's, which Left and Right change.
+      var setting = i >= 5
       rows.push({
-        key: "action:" + i,
-        kind: i === 0 || i === 4 ? "header-action" : "action",
-        section: "action",
+        key: (setting ? "setting:" : "action:") + i,
+        kind: setting ? "setting" : (i === 0 || i === 4 ? "header-action" : "action"),
+        section: setting ? "settings" : "action",
+        adjustable: setting,
         actionIndex: i,
         primaryText: actionLabels[i],
         secondaryText: ""
@@ -333,7 +338,10 @@ Panel {
   }
 
   function buildNavigationRows() {
-    var rows = filteredHeaderActions.concat(filteredActions, filteredAttention)
+    var rows = filteredHeaderActions.concat(filteredActions)
+    if (!filterController.filterText)
+      rows.push({ key: "toggle:settings", kind: "toggle", section: "settings" })
+    rows = rows.concat(shownSettings, filteredAttention)
     for (var i = 0; i < filteredSections.length; i++) {
       var section = filteredSections[i]
       if (!filterController.filterText)
@@ -462,6 +470,8 @@ Panel {
     if (entry.kind === "header-action") return actionsHeader
     if (entry.kind === "action") return actionRepeater.itemAt(filteredActions.indexOf(entry))
     if (entry.kind === "attention") return attentionRepeater.itemAt(filteredAttention.indexOf(entry))
+    if (entry.section === "settings")
+      return entry.kind === "toggle" ? settingsHeading : settingRepeater.itemAt(shownSettings.indexOf(entry))
     var sectionItem = sectionCardFor(entry.section)
     if (!sectionItem) return null
     if (entry.kind === "toggle" || entry.kind === "mark-all") return sectionItem.heading
@@ -585,7 +595,7 @@ Panel {
     }
   }
 
-  // The two switch rows: whether each is on, can be changed and what it means.
+  // The two settings: whether each is on, can be changed and what it means.
   function switchOn(index) {
     if (!service) return false
     return index === 5 ? service.autoOpen : service.startsAtLogin
@@ -641,6 +651,13 @@ Panel {
   // it, so a Twitch row between videos keeps the choice for the next video.
   function selectedRowAction(entry) {
     return rowActions(entry).indexOf(rowAction) >= 0 ? rowAction : "open"
+  }
+
+  // Left turns a setting off and Right turns it on. On an item, they move
+  // along its buttons.
+  function adjust(entry, direction) {
+    if (entry.kind !== "setting") moveRowAction(entry, direction)
+    else if (switchOn(entry.actionIndex) !== (direction > 0)) activateAction(entry.actionIndex)
   }
 
   function moveRowAction(row, direction) {
@@ -794,7 +811,8 @@ Panel {
   }
 
   function activateEntry(entry, modifiers) {
-    if (entry.kind === "action" || entry.kind === "header-action") activateAction(entry.actionIndex)
+    if (entry.kind === "action" || entry.kind === "header-action" || entry.kind === "setting")
+      activateAction(entry.actionIndex)
     else if (entry.kind === "attention") activateAttention(entry.value)
     // Shift+Enter marks it watched, whichever action the keys are on.
     else if (entry.kind === "item")
@@ -825,7 +843,7 @@ Panel {
       onRevealRequested: if (!root.scrollAnchor) revealTimer.restart()
       onActivateRequested: function(entry, modifiers) { root.activateEntry(entry, modifiers) }
       onMenuRequested: function(entry) { if (entry.kind === "item") root.itemMenuRequested(entry.key) }
-      onAdjustRequested: function(entry, direction) { root.moveRowAction(entry, direction) }
+      onAdjustRequested: function(entry, direction) { root.adjust(entry, direction) }
       onCloseRequested: root.close()
       onTabRequested: function(direction) { root.switchPanel(direction) }
       onRefreshRequested: root.activateAction(0)
@@ -898,21 +916,46 @@ Panel {
                   spacing: Style.space(4)
 
                   Repeater {
-                    model: root.filteredHeaderActions
+                    model: root.filteredHeaderActions.filter(function(entry) { return entry.actionIndex !== 4 })
 
                     PanelActionButton {
                       radius: height / 2
                       required property var modelData
-                      enabled: root.service && (modelData.actionIndex === 4
-                        ? root.service.serviceActionEnabled : root.service.canRecheck)
+                      anchors.verticalCenter: parent.verticalCenter
+                      enabled: root.service && root.service.canRecheck
                       iconText: root.actionIcons[modelData.actionIndex]
-                      tooltipText: modelData.actionIndex === 4 && root.service
-                        && root.service.controlBusy && !root.service.canStop
+                      tooltipText: modelData.primaryText
+                      foreground: root.contentForeground
+                      fontFamily: root.contentFontFamily
+                      hasCursor: filterController.cursorIndex === filterController.indexForKey(modelData.key)
+                      onHovered: function(hovered) {
+                        if (hovered) filterController.cursorIndex = filterController.indexForKey(modelData.key)
+                      }
+                      onClicked: root.activateAction(modelData.actionIndex)
+                    }
+                  }
+
+                  // Stop or Start, which shows that it's waiting.
+                  Repeater {
+                    model: root.filteredHeaderActions.filter(function(entry) { return entry.actionIndex === 4 })
+
+                    PanelButton {
+                      required property var modelData
+                      anchors.verticalCenter: parent.verticalCenter
+                      variant: "plain"
+                      pending: !!root.service && (root.service.serviceState === "starting"
+                        || root.service.serviceState === "stopping")
+                      // A disabled button dims rather than pulses.
+                      enabled: !!root.service && (root.service.serviceActionEnabled || pending)
+                      icon: root.actionIcons[modelData.actionIndex]
+                      iconSize: Style.font.icon
+                      tooltipText: root.service && root.service.controlBusy && !root.service.canStop
                         ? "Starting Up Next" : modelData.primaryText
-                      foreground: modelData.actionIndex === 4 && root.service && root.service.canStop
+                      foreground: root.service && root.service.canStop
                         ? (root.bar ? root.bar.urgent : Commons.Color.urgent)
                         : root.contentForeground
                       fontFamily: root.contentFontFamily
+                      look: root.look
                       hasCursor: filterController.cursorIndex === filterController.indexForKey(modelData.key)
                       onHovered: function(hovered) {
                         if (hovered) filterController.cursorIndex = filterController.indexForKey(modelData.key)
@@ -929,10 +972,13 @@ Panel {
               model: root.filteredActions
 
               PanelRow {
-                id: actionRow
                 required property var modelData
                 required property int index
-                readonly property bool isSwitch: modelData.actionIndex >= 5
+                // Open live needs the daemon, and waits for a recheck under way.
+                readonly property bool unavailable: modelData.actionIndex === 1
+                  && !(root.service && root.service.canRecheck)
+                primaryColor: unavailable ? look.muted : foreground
+                iconColor: primaryColor
                 controller: filterController
                 entryKey: modelData.key
                 showDivider: index > 0
@@ -941,22 +987,58 @@ Panel {
                 fontFamily: root.contentFontFamily
                 icon: root.actionIcons[modelData.actionIndex]
                 primaryText: root.actionLabels[modelData.actionIndex]
-                secondaryText: isSwitch ? root.switchDetail(modelData.actionIndex) : ""
-                trailingControl: isSwitch ? switchControl : null
+                secondaryText: unavailable && !(root.service && root.service.connected)
+                  ? "Start Up Next to use this" : ""
                 onActivated: root.activateAction(modelData.actionIndex)
+              }
+            }
+          }
 
-                Component {
-                  id: switchControl
+          PanelCard {
+            visible: root.filteredSettings.length > 0
+            look: root.look
 
-                  ToggleSwitch {
-                    // The row takes the click.
-                    interactive: false
-                    // Left out rather than guessed while the state isn't known.
-                    visible: root.switchKnown(actionRow.modelData.actionIndex)
-                    checked: root.switchOn(actionRow.modelData.actionIndex)
-                    opacity: actionRow.modelData.actionIndex === 6 && root.service.controlBusy ? 0.4 : 1
-                    foreground: root.contentForeground
-                  }
+            SectionHeading {
+              id: settingsHeading
+              title: "Settings" + (filterController.filterText
+                ? " · " + root.filteredSettings.length + " MATCHING" : "")
+              foreground: root.contentForeground
+              fontFamily: root.contentFontFamily
+              look: root.look
+              collapsible: !filterController.filterText
+              expanded: root.settingsShown
+              toggleHasCursor: filterController.cursorIndex === filterController.indexForKey("toggle:settings")
+              onToggleHovered: function(point) { root.hoverSelectAt(point, "toggle:settings") }
+              onToggleRequested: root.toggleSection("settings")
+            }
+
+            Repeater {
+              id: settingRepeater
+              model: root.shownSettings
+
+              SettingRow {
+                id: settingRow
+                required property var modelData
+                required property int index
+                controller: filterController
+                entryKey: modelData.key
+                showDivider: index > 0
+                look: root.look
+                foreground: root.contentForeground
+                fontFamily: root.contentFontFamily
+                label: root.actionLabels[modelData.actionIndex]
+                description: root.switchDetail(modelData.actionIndex)
+
+                ToggleSwitch {
+                  rounded: true
+                  // Left out rather than guessed while the state isn't known.
+                  visible: root.switchKnown(settingRow.modelData.actionIndex)
+                  checked: root.switchOn(settingRow.modelData.actionIndex)
+                  // The login switch waits for a start or stop under way.
+                  busy: settingRow.modelData.actionIndex === 6 && !!root.service && root.service.controlBusy
+                  opacity: busy ? 0.4 : 1
+                  foreground: root.contentForeground
+                  onToggled: root.activateAction(settingRow.modelData.actionIndex)
                 }
               }
             }

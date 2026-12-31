@@ -7,6 +7,7 @@
     "status-colors": "omarchy-plugin",
     "panel-card": "omarchy-plugin",
     "panel-row": "omarchy-plugin",
-    "empty-state": "omarchy-plugin"
+    "empty-state": "omarchy-plugin",
+    "setting-row": "omarchy-plugin"
   }
 }

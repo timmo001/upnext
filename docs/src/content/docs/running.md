@@ -25,7 +25,7 @@ A healthy start logs `Listening` with the socket path. The service restarts 5 se
 
 ## Stop and start at login
 
-The [Omarchy panel](/omarchy) stops and starts the service, and its **Start at login** switch turns off starting with your desktop session while still letting you start it by hand. The switch links `~/.config/systemd/user/graphical-session.target.wants/upnext.service` to `/dev/null`, which package upgrades leave alone. Without the panel, do the same:
+The [Omarchy panel](/omarchy) stops and starts the service, and the **Start at login** switch in its **Settings** turns off starting with your desktop session while still letting you start it by hand. The switch links `~/.config/systemd/user/graphical-session.target.wants/upnext.service` to `/dev/null`, which package upgrades leave alone. Without the panel, do the same:
 
 ```bash
 mkdir -p ~/.config/systemd/user/graphical-session.target.wants

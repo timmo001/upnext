@@ -52,11 +52,11 @@ Every live row shows its viewer count and category.
 
 The panel follows `upnext watch --json`, so it updates as soon as the feed changes. When the daemon restarts, the panel reconnects within a few seconds.
 
-## Stop, start and switches
+## Stop, start and settings
 
-The button beside **Recheck** stops `upnext.service` while it's running and starts it while it's stopped. A stopped service reads as **Up Next is stopped**, and a start that fails says so. The panel notices within five seconds when the daemon is started another way.
+The button beside **Recheck** stops `upnext.service` while it's running and starts it while it's stopped, and pulses while it does. A stopped service reads as **Up Next is stopped**, and a start that fails says so. The panel notices within five seconds when the daemon is started another way.
 
-Two switches sit under the actions:
+**Settings** sits under the actions, folded until you open it. It holds two switches, which Left and Right turn off and on, and Enter toggles:
 
 - **Open live channels by itself** turns [opening channels as they go live](/running#opening-channels-by-itself) off or on. It needs the daemon running. **Open live auto-open channels** opens them either way.
 - **Start at login** turns [starting with your desktop session](/running#stop-and-start-at-login) off or on. It works while the daemon is stopped, you can still start it by hand, and package upgrades keep your choice. If you've masked the unit, starting it from the panel removes the mask and leaves this off.

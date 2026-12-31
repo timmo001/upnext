@@ -40,6 +40,11 @@
       "sha": "2701c94fa405898245e4563840ca4c87829966da",
       "hash": "872808ceea3b201eff22a4fd43cd3b0ed3667d57f9032febaa9cfd77f07bd35d"
     },
+    "omarchy-plugin/SettingRow.qml": {
+      "item": "setting-row",
+      "sha": "1352157d85ecce034c2f14297481f1f3f4ecc286",
+      "hash": "8ef2c5978c38b2e43e15c8ace04938b5818dcab6f23da2eeebfa38e59bf93b07"
+    },
     "omarchy-plugin/PanelLook.qml": {
       "item": "panel-look",
       "sha": "0727fdc23d4e989cea6cf8b87d10b315cd659925",

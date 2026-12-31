@@ -58,7 +58,8 @@ Press Ctrl+R to recheck every source.
 Middle-click the widget to recheck. Right-click it to stop Up Next, or to start
 it when it's stopped. The panel's header button does the same.
 
-The panel has two switches:
+The panel's **Settings**, folded until you open it, holds two switches. Left and
+Right turn one off or on, and Enter toggles it:
 
 - **Open live channels by itself**: off stops every channel opening as it goes
   live, including ones set to auto-open. **Open live auto-open channels** and

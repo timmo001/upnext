@@ -45,7 +45,10 @@ Item {
   // Why the last stop or switch failed.
   property string controlError: ""
   // Whether live channels open by themselves, and whether the daemon has said.
-  property bool autoOpen: true
+  // The switch shows what it last asked for until the daemon answers.
+  readonly property bool autoOpen: autoOpenAsked !== null ? autoOpenAsked : autoOpenFed
+  property bool autoOpenFed: true
+  property var autoOpenAsked: null
   property bool autoOpenKnown: false
 
   // running, starting, stopping, stopped, failed or unavailable.
@@ -73,7 +76,8 @@ Item {
   readonly property bool controlBusy: controlProcess.running || awaitingStart
   // A start that hasn't answered yet can still be stopped.
   readonly property bool serviceActionEnabled: canStop ? !controlProcess.running : !controlBusy
-  readonly property bool startsAtLogin: !!unit && unit.login === true
+  readonly property bool startsAtLogin: controlAction === "login-on"
+    || (controlAction !== "login-off" && !!unit && unit.login === true)
 
   readonly property bool actionBusy: actionProcess.running
   readonly property bool canRecheck: connected && !actionBusy
@@ -156,7 +160,9 @@ Item {
       offline = Array.isArray(feed.offline) ? feed.offline : []
       if (!samePlaylist(watchLaterPlaylist, nextPlaylist)) watchLaterPlaylist = nextPlaylist
       autoOpenKnown = typeof feed.autoOpen === "boolean"
-      autoOpen = feed.autoOpen !== false
+      autoOpenFed = feed.autoOpen !== false
+      // Once an ask has been sent, the feed is the truth again.
+      if (!autoOpenProcess.running && autoOpenAsked === autoOpenProcess.value) autoOpenAsked = null
       connected = true
       errorText = ""
       awaitingStart = false
@@ -220,7 +226,15 @@ Item {
   function setAutoOpen(enabled) {
     if (!connected || !autoOpenKnown) return
     controlError = ""
-    runAction(command(["auto-open", enabled ? "on" : "off"]))
+    autoOpenAsked = enabled
+    sendAutoOpen()
+  }
+
+  // Apart from the other actions, so a recheck under way doesn't swallow it.
+  function sendAutoOpen() {
+    if (autoOpenProcess.running || autoOpenAsked === null) return
+    autoOpenProcess.value = autoOpenAsked
+    autoOpenProcess.running = true
   }
 
   function refreshStatus() {
@@ -255,9 +269,12 @@ Item {
 
   function control(action) {
     if (controlProcess.running) return
-    startError = ""
+    // The login switch leaves a start, and why the last one failed, alone.
+    if (action === "start" || action === "stop") {
+      startError = ""
+      awaitingStart = false
+    }
     controlError = ""
-    awaitingStart = false
     controlAction = action
     controlProcess.running = true
   }
@@ -281,7 +298,7 @@ Item {
   }
 
   function setStartAtLogin(enabled) {
-    if (unit) control(enabled ? "login-on" : "login-off")
+    if (unit && !controlBusy) control(enabled ? "login-on" : "login-off")
   }
 
   function controlFailed(action, output) {
@@ -352,10 +369,25 @@ Item {
     id: actionProcess
     command: root.actionCommand
     stdout: StdioCollector { waitForEnd: true }
-    stderr: StdioCollector { id: actionErrors; waitForEnd: true }
+    stderr: StdioCollector { waitForEnd: true }
+  }
+
+  Process {
+    id: autoOpenProcess
+    property bool value: true
+    command: root.command(["auto-open", value ? "on" : "off"])
+    stdout: StdioCollector { waitForEnd: true }
+    stderr: StdioCollector { id: autoOpenErrors; waitForEnd: true }
     onExited: function(exitCode) {
-      if (exitCode !== 0 && root.actionCommand.indexOf("auto-open") >= 0)
-        root.controlError = "Couldn't change it: " + String(actionErrors.text || "").trim()
+      if (exitCode !== 0) {
+        root.controlError = "Couldn't change it: " + String(autoOpenErrors.text || "").trim()
+        root.autoOpenAsked = null
+      } else if (root.autoOpenAsked !== value) {
+        // Pressed again while this one was being sent.
+        Qt.callLater(root.sendAutoOpen)
+      } else if (root.autoOpenFed === value) {
+        root.autoOpenAsked = null
+      }
     }
   }
 
@@ -375,7 +407,18 @@ Item {
     stdout: StdioCollector { waitForEnd: true }
     stderr: StdioCollector { id: controlErrors; waitForEnd: true }
     onExited: function(exitCode) {
-      if (exitCode !== 0) root.controlFailed(root.controlAction, controlErrors.text)
+      if (exitCode !== 0) {
+        root.controlFailed(root.controlAction, controlErrors.text)
+      } else if (root.controlAction === "stop" && root.unit) {
+        // It has stopped, so say so now rather than once the next read and
+        // the watcher catch up. A daemon run by hand is found again.
+        root.unit = Object.assign({}, root.unit, { active: "inactive", sub: "dead", socket: false })
+        watchProcess.running = false
+        root.disconnect()
+      } else if (root.controlAction.indexOf("login-") === 0 && root.unit) {
+        // Kept until the next read, so the switch doesn't swing back.
+        root.unit = Object.assign({}, root.unit, { login: root.controlAction === "login-on" })
+      }
       root.controlAction = ""
       // After the process has stopped running, so the read isn't skipped.
       Qt.callLater(root.refreshStatus)
